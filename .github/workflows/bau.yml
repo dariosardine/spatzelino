@@ -40,7 +40,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           curl -sSfL -o pv.zip "https://github.com/Tracktion/pluginval/releases/download/$PLUGINVAL/pluginval_Windows.zip"
-          unzip -q pv.zip -d pv
+          mkdir pv && (cd pv && cmake -E tar xf ../pv.zip)
           find build/plugins -maxdepth 5 -name '*.vst3' -type d -print0 | while IFS= read -r -d '' p; do echo "== $p"; pv/pluginval.exe --strictness-level 10 --validate-in-process --validate "$(cygpath -w "$PWD/$p")" || exit 1; done
       - name: Ablage vorbereiten
         run: |
