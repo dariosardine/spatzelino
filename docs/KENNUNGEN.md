@@ -1,0 +1,21 @@
+# Feste Plugin-Kennungen
+
+Eine vergebene Kennung wird **nie** geändert: Cubase findet das Plugin in alten Projekten nur darüber. Hersteller immer `Sptz`.
+
+| Plugin | Kennung | Stand |
+|---|---|---|
+| Stage | `Stg1` | vergeben (eigenes Projekt) |
+| Testplugin | `Tst1` | vergeben |
+| Level | `Lvl1` | reserviert |
+| Messen | `Mss1` | reserviert |
+| Komposition | `Kmp1` | reserviert |
+| Dynamik | `Dyn1` | reserviert |
+| EQ | `Eqz1` | reserviert |
+| Farbe | `Frb1` | reserviert |
+| Echo | `Ech1` | reserviert |
+| Master | `Mst1` | reserviert |
+| Raum | `Rau1` | reserviert |
+| Bewegung | `Bwg1` | reserviert |
+| Abhören | `Abh1` | reserviert |
+| Aufnahme | `Auf1` | reserviert |
+| Stimme | `Stm1` | reserviert |

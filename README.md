@@ -1,0 +1,19 @@
+# Spatzelino Plugins
+
+Gemeinsames Projekt aller Spatzelino-Plugins (D∆RIO). Ein Projekt, viele VST3-Plugins, ein gemeinsames Fundament.
+
+| Ordner | Inhalt |
+|---|---|
+| `libs/fundament` | Verzeichnis aller Instanzen (gemeinsamer Speicher), Daten vom Host |
+| `libs/oberflaeche` | Farben, Schrift, Bedienelemente |
+| `plugins/` | Ein Ordner je Plugin |
+| `tests/` | Eigene Prüfungen, laufen bei jedem Bau |
+| `cmake/PatchJuce.cmake` | Zwei kleine Zusätze in JUCE für Kanal- und Akkorddaten |
+| `docs/` | Kennungen und Entscheidungen |
+
+## Bauen
+
+Jeder Push auf `familie` baut unter Windows und prüft mit eigenen Tests, Steinbergs VST3-Validator und pluginval (Stufe 10).
+Das fertige Plugin liegt als Artefakt „Spatzelino-Windows“ im Lauf.
+
+Lokal: `cmake -B build -DSPATZELINO_TESTS=ON && cmake --build build --config Release`
