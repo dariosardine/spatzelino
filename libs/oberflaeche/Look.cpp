@@ -41,6 +41,7 @@ Feel::Feel()
     setColour (juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
     setColour (juce::PopupMenu::headerTextColourId, C::muted);
     setColour (juce::Label::textColourId, C::text);
+    setColour (juce::Slider::rotarySliderFillColourId, C::accent);
     setColour (juce::Slider::textBoxTextColourId, C::text);
     setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);

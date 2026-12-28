@@ -92,6 +92,8 @@ namespace
         for (auto* a : { &p.laufzeitId, &p.kanalIndex, &p.bereichIndex, &p.bloecke, &p.bloeckeLive, &p.bloeckeVorab, &p.bloeckeOffline, &p.position, &p.folge }) a->store (0);
         for (auto* a : { &p.hostZeiger, &p.handlerZeiger, &p.kanalHash }) a->store (0);
         for (auto& s : p.stimmenPlatz) s.store (0);
+        p.art.store (0);
+        for (auto& w : p.werte) w.store (0);
         p.farbe.store (0); p.tempo.store (0); p.ppq.store (0);
     }
 }
@@ -175,7 +177,10 @@ void meldeBlock (int platz, std::int64_t projektPosition, bool laeuft) noexcept
                 && p.position.load (std::memory_order_acquire) == projektPosition && p.folge.load (std::memory_order_relaxed) > meineLetzte)
                 ++vorMir;
         }
-        ich.stimmenPlatz[juce::jmin (vorMir, 15)].fetch_add (1, std::memory_order_relaxed);
+        const int platzInKette = juce::jmin (vorMir, 15);
+        // old votes fade, so that moving an insert is noticed after a few seconds
+        if (ich.stimmenPlatz[platzInKette].fetch_add (1, std::memory_order_relaxed) >= 400)
+            for (auto& s : ich.stimmenPlatz) s.store (s.load (std::memory_order_relaxed) / 4, std::memory_order_relaxed);
     }
     ich.folge.store (folge, std::memory_order_relaxed);
     ich.position.store (projektPosition, std::memory_order_release);

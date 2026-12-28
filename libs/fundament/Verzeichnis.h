@@ -10,7 +10,7 @@
 namespace Verzeichnis
 {
     constexpr std::uint32_t kennzahl = 0x535A4642;   // "SZFB"
-    constexpr std::uint32_t version  = 1;            // raise it with every change of the layout
+    constexpr std::uint32_t version  = 2;            // raise it with every change of the layout
     constexpr int maxPlaetze = 256;
 
     // Text that one thread writes and everybody reads without locks
@@ -59,6 +59,8 @@ namespace Verzeichnis
         I32 prozess;
         Text<40> projektId, instanzId;   // stored in the Cubase project
         I32 ausProjektGeladen;           // 1 = the host has restored a state
+        I32 art;                         // which plugin, see enum Art
+        std::atomic<double> werte[16];   // display values of the plugin, meaning depends on the plugin
         U64 hostZeiger, handlerZeiger;   // only to compare: do instances of one project share them?
         Text<64> hostName;
 
@@ -87,6 +89,8 @@ namespace Verzeichnis
         I32 akkordEreignisse, skalenEreignisse, notenEreignisse;
         Text<48> akkordText, skalenText;
     };
+    enum Art { artTestplugin = 1, artLevel = 2 };
+    enum LevelWert { levelGain, levelZiel, levelGemessen, levelStatus };   // status: 0 not learned, 1 learning, 2 provisional, 3 learned
     enum KanalFeld { feldName = 1, feldUid = 2, feldLaufzeit = 4, feldIndex = 8, feldFarbe = 16, feldBereich = 32, feldBereichIndex = 64, feldOrt = 128 };
 
     struct Kopf

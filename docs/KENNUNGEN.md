@@ -6,7 +6,7 @@ Eine vergebene Kennung wird **nie** geändert: Cubase findet das Plugin in alten
 |---|---|---|
 | Stage | `Stg1` | vergeben (eigenes Projekt) |
 | Testplugin | `Tst1` | vergeben |
-| Level | `Lvl1` | reserviert |
+| Level | `Lvl1` | vergeben |
 | Messen | `Mss1` | reserviert |
 | Komposition | `Kmp1` | reserviert |
 | Dynamik | `Dyn1` | reserviert |

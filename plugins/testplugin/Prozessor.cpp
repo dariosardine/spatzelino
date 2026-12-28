@@ -6,6 +6,7 @@ TestProzessor::TestProzessor()
     : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo()).withOutput ("Output", juce::AudioChannelSet::stereo()))
 {
     platz = belege (besitzer);
+    if (platz >= 0) kopf().plaetze[platz].art.store (artTestplugin);
     hostDaten.setzePlatz (platz);
     veroeffentlicheIds();
     startTimer (500);

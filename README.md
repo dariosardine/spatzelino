@@ -5,6 +5,7 @@ Gemeinsames Projekt aller Spatzelino-Plugins (D∆RIO). Ein Projekt, viele VST3-
 | Ordner | Inhalt |
 |---|---|
 | `libs/fundament` | Verzeichnis aller Instanzen (gemeinsamer Speicher), Daten vom Host |
+| `libs/klangkern` | Messen und Rechnen, reines C++ ohne JUCE |
 | `libs/oberflaeche` | Farben, Schrift, Bedienelemente |
 | `plugins/` | Ein Ordner je Plugin |
 | `tests/` | Eigene Prüfungen, laufen bei jedem Bau |

@@ -5,3 +5,9 @@ target_include_directories(SpatzelinoTests PRIVATE ../plugins/testplugin)
 target_compile_definitions(SpatzelinoTests PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1
     JucePlugin_Name="Spatzelino Testplugin" JucePlugin_VersionString="0.1.0")
 target_link_libraries(SpatzelinoTests PRIVATE spatzelino_basis juce::juce_recommended_config_flags)
+
+juce_add_console_app(LevelTests PRODUCT_NAME "LevelTests")
+target_sources(LevelTests PRIVATE LevelTests.cpp ../plugins/level/LevelProzessor.cpp ../plugins/level/LevelBedienfeld.cpp)
+target_include_directories(LevelTests PRIVATE ../plugins/level)
+target_compile_definitions(LevelTests PRIVATE SPATZELINO_TEST=1 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(LevelTests PRIVATE spatzelino_basis juce::juce_recommended_config_flags)
