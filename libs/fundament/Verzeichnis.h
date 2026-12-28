@@ -26,7 +26,7 @@ namespace Verzeichnis
             std::atomic_thread_fence (std::memory_order_release);
             int i = 0;
             for (; i < N - 1 && utf8[i] != 0; ++i) z[(size_t) i].store (utf8[i], std::memory_order_relaxed);
-            while (i > 0 && i == N - 1 && ((unsigned char) utf8[i] & 0xc0) == 0x80) --i;   // do not cut a character in half
+            if (i == N - 1) while (i > 0 && ((unsigned char) utf8[i] & 0xc0) == 0x80) --i;   // do not cut a character in half
             for (; i < N; ++i) z[(size_t) i].store (0, std::memory_order_relaxed);
             folge.store (f + 2, std::memory_order_release);
         }

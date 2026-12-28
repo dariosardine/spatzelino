@@ -5,9 +5,9 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 if (MSVC)
-    add_compile_options(/utf-8)
+    add_compile_options(/utf-8 /MP)
     # debug data for every release build, so that a crash can be read later
-    add_compile_options($<$<CONFIG:Release>:/Zi>)
+    add_compile_options($<$<CONFIG:Release>:/Z7>)
     add_link_options($<$<CONFIG:Release>:/DEBUG> $<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
 endif()
 
