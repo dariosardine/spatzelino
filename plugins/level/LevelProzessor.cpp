@@ -258,6 +258,11 @@ void LevelProzessor::setzeAllesZurueck()
     merkeStand();
 }
 
+void LevelProzessor::rasteEin()
+{
+    if (! sperre && wert ("raster") > 0.5) setze (werte, "gain", (float) (std::round (wert ("gain") / Pegel::rasterDb) * Pegel::rasterDb));
+}
+
 LevelProzessor::Garantie LevelProzessor::garantie() const
 {
     if (ungueltig.load()) return Garantie::stumm;

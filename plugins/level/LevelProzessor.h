@@ -65,6 +65,7 @@ public:
     void zurueck();
     void vor();
     void setzeAllesZurueck();
+    void rasteEin();                             // grid on: the knob shows the gain that is really used
 
     enum class Garantie { bitPerfekt, verlustfrei, eineRundung, stumm };
     Garantie garantie() const;

@@ -184,6 +184,7 @@ static void bedienung()
     LevelProzessor v; setze (v, "pregain", 1); auto e = lerne (v, sinus (-24)); pruefe (std::abs (e.gain - 9.01) < 0.02, "Pre-Gain-Modus zeigt den Wert"); v.wendeAn();
     pruefe (v.wert ("gain") == 0 && std::abs (v.ergebnis().gain) < 0.011 && std::abs (v.preGain() - 9.01) < 0.02, "Pre-Gain eingerechnet, Gain im Plugin bleibt 0");
     v.zurueck(); pruefe (v.preGain() == 0, "Pre-Gain rueckgaengig");
+    { LevelProzessor x; setze (x, "gain", 3.01f); setze (x, "raster", 1); x.rasteEin(); pruefe (x.wert ("gain") == 0, "Raster: Regler zeigt den wirksamen Wert"); setze (x, "gain", 5); x.rasteEin(); pruefe (std::abs (x.wert ("gain") - 6.02) < 0.006 && faktor (x.wert ("gain"), true) == 2, "Raster: 6,02 dB ist Faktor 2"); }
     // broken input
     juce::AudioBuffer<double> b (2, 64); juce::MidiBuffer mm; b.clear(); b.setSample (0, 7, std::numeric_limits<double>::quiet_NaN()); b.setSample (1, 3, 0.5); v.processBlock (b, mm);
     pruefe (b.getMagnitude (0, 64) == 0 && v.garantie() == LevelProzessor::Garantie::stumm, "Ungueltige Werte: sichtbar stumm");

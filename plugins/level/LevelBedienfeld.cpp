@@ -53,6 +53,7 @@ LevelBedienfeld::LevelBedienfeld (LevelProzessor& pr) : AudioProcessorEditor (pr
     sperre.onClick = [this] { p.setzeSperre (sperre.getToggleState()); aktualisiere(); };
     alles.onClick = [this] { p.setzeAllesZurueck(); aktualisiere(); };
 
+    raster.b.onClick = [this] { p.rasteEin(); aktualisiere(); };
     p.merkeStand();
     p.fensterOffen = true;
     setSize (960, 656);
@@ -193,6 +194,7 @@ void LevelBedienfeld::paint (juce::Graphics& g)
     const int x = kMessung.getX() + 16;
     g.drawText ("Messwert", x, 100, 84, 26, juce::Justification::centredLeft); g.drawText ("Messart", x, 132, 84, 26, juce::Justification::centredLeft); g.drawText ("Stereo", x, 164, 84, 26, juce::Justification::centredLeft);
     if (std::abs (p.preGain()) > 0.001) { g.setColour (C::amber); g.drawText (U8 ("Pre-Gain ") + db (p.preGain(), true) + " dB eingerechnet", kPegel.getX() + 8, 422, kPegel.getWidth() - 16, 16, juce::Justification::centred); }
+    else if (p.wert ("raster") > 0.5) { g.setColour (C::amber); g.drawText (U8 ("Raster: wirksam ") + db (std::round (p.wert ("gain") / Pegel::rasterDb) * Pegel::rasterDb, true) + " dB", kPegel.getX() + 8, 422, kPegel.getWidth() - 16, 16, juce::Justification::centred); }
     else if ((int) p.wert ("messart") == 1 && p.wert ("ziel") < -14) g.drawText (U8 ("Bei Anschlag üblich: −10"), kPegel.getX() + 8, 422, kPegel.getWidth() - 16, 16, juce::Justification::centred);
 
     zeichneLernen (g); zeichneVergleich (g); zeichneCheck (g);
