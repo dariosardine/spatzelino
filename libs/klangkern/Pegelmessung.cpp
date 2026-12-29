@@ -397,6 +397,7 @@ Ergebnis werteAus (const Lerner& l, const Vorgaben& v)
         const double oben = perzentil (hiebe, 0.95);
         for (double h : hiebe) if (h >= oben - 10) kraeftig.push_back (h);
         e.gemessen = perzentil (kraeftig, 0.5);
+        if (kraeftig.size() >= 8) e.schlagStreuung = perzentil (kraeftig, 0.9) - perzentil (kraeftig, 0.1);
         e.genug = kraeftig.size() >= 3;
     }
     else

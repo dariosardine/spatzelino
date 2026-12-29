@@ -1,5 +1,6 @@
 #include "LevelProzessor.h"
 #include "LevelBedienfeld.h"
+#include <juce_audio_formats/juce_audio_formats.h>
 #define U8(x) juce::String::fromUTF8 (x)
 using namespace Verzeichnis;
 
@@ -101,12 +102,14 @@ LevelProzessor::LevelProzessor()
         p.projektId.schreibe (projektId.toRawUTF8()); p.instanzId.schreibe (instanzId.toRawUTF8());
     }
     hostDaten.setzePlatz (platz);
+    Verbund::melde (this, true);
     startTimer (50);
 }
 
 LevelProzessor::~LevelProzessor()
 {
     stopTimer();
+    Verbund::melde (this, false);
     hostDaten.setzePlatz (-1);
     gibFrei (platz, besitzer);
 }
@@ -136,7 +139,7 @@ void LevelProzessor::reset() { frisch = true; }
 
 double LevelProzessor::sollFaktor (bool umgangen) const noexcept
 {
-    return umgangen || pBypass->load() > 0.5f ? 1.0 : Pegel::faktor ((double) pGain->load(), pRaster->load() > 0.5f);
+    return umgangen || pBypass->load() > 0.5f || (Verbund::zentral().load (std::memory_order_relaxed) & Verbund::ausAlles) != 0 ? 1.0 : Pegel::faktor ((double) pGain->load(), pRaster->load() > 0.5f);
 }
 
 template <typename T> void LevelProzessor::vergleiche (const juce::AudioBuffer<T>& b, int kanaele, const Pegel::Fahrt& f, std::int64_t pos, bool stumm)
@@ -245,6 +248,7 @@ template <typename T> void LevelProzessor::verarbeite (juce::AudioBuffer<T>& b, 
     freieZeit = pos + n;
     laeuft.store (spielt, std::memory_order_relaxed);
     if (spielt) letztePosition.store (pos, std::memory_order_relaxed);
+    if (spielt && lerner.laeuft() && isNonRealtime()) lerner.pflegeSpeicher();     // an export runs faster than the timer, and it may wait
     if (spielt && lerner.laeuft()) lerner.verarbeite (b.getArrayOfReadPointers(), kanaele, n, pos);
 
     const bool zeige = fensterOffen.load (std::memory_order_relaxed);
@@ -274,7 +278,8 @@ template <typename T> void LevelProzessor::verarbeite (juce::AudioBuffer<T>& b, 
     const Pegel::Fahrt* f = fahrtFuerAudio.load();
     for (;;) { audioLiest.store (f); const auto* g = fahrtFuerAudio.load(); if (g == f) break; f = g; }
 
-    const bool aus = umgangen || pBypass->load() > 0.5f, sprung = spielt && lief && pos != erwartet, start = spielt && ! lief;
+    const int zentral = Verbund::zentral().load (std::memory_order_relaxed);
+    const bool aus = umgangen || pBypass->load() > 0.5f || (zentral & Verbund::ausAlles) != 0, sprung = spielt && lief && pos != erwartet, start = spielt && ! lief;
     int l = keineKurve;
     if (f != nullptr)
     {
@@ -288,7 +293,7 @@ template <typename T> void LevelProzessor::verarbeite (juce::AudioBuffer<T>& b, 
     }
     erwartet = pos + n; lief = spielt;
     lage.store (l, std::memory_order_relaxed);
-    const bool mitRide = pRide->load() > 0.5f, mitPausen = pStille->load() > 0.5f;
+    const bool mitRide = pRide->load() > 0.5f && (zentral & Verbund::ausRide) == 0, mitPausen = pStille->load() > 0.5f && (zentral & Verbund::ausStille) == 0;
     const Pegel::Fahrt* wirkt = l == kurveWirkt && ! aus ? f : nullptr;
     const int hoer = export_ || ! zeige ? (int) normal : hoeren.load (std::memory_order_relaxed);
     if (hoer == vorherGleichLaut) wirkt = nullptr;
@@ -351,12 +356,11 @@ void LevelProzessor::setzeFahrt (std::shared_ptr<const Pegel::Fahrt> f)
     passtNichtBei.store (-1);
 }
 
-Pegel::FahrtVorgaben LevelProzessor::vorgaben() const
+Pegel::FahrtVorgaben LevelProzessor::vorgaben (double versatz) const
 {
     // rounded: a control comes back from the project file with a tiny difference, the curve must not notice
     const auto w = [this] (const char* id) { return std::round (wert (id) * 1000) / 1000; };
     Pegel::FahrtVorgaben v;
-    const double versatz = inBenutzung != nullptr ? inBenutzung->gain : 0;
     v.spanne = w ("spanne"); v.hoch = w ("hoch"); v.runter = w ("runter"); v.zeitebene = w ("zeitebene");
     v.hochZeit = w ("tempoHoch") / 1000; v.runterZeit = w ("tempoGleich") > 0.5 ? v.hochZeit : w ("tempoRunter") / 1000;
     v.dynamik = w ("dynamik") / 100; v.staerke = w ("staerke") / 100; v.weich = w ("weich"); v.toene = w ("toene") > 0.5;
@@ -376,7 +380,19 @@ void LevelProzessor::rechneKurve()
     auto& g = *inBenutzung;
     const double e = wert ("atmerEmpf") / 100; const bool l = wert ("stereo") < 0.5;
     if (! juce::exactlyEqual (e, g.empfindlichkeit) || l != g.lauterer) { g.analyse = Pegel::analysiere (*g.punkte, l, e); g.empfindlichkeit = e; g.lauterer = l; }
-    setzeFahrt (std::make_shared<Pegel::Fahrt> (Pegel::berechne (g.analyse, vorgaben())));
+    auto f = std::make_shared<Pegel::Fahrt> (Pegel::berechne (g.analyse, vorgaben (g.gain)));
+    if (edits->gewollt) f->ride.clear();
+    if (g.eigene != nullptr) Pegel::setzeVergleich (*f, *g.eigene);
+    setzeFahrt (f);
+}
+
+std::shared_ptr<const Pegel::Fahrt> LevelProzessor::vorschau (double gain) const
+{
+    if (! hatGelernt()) return nullptr;
+    const bool l = wert ("stereo") < 0.5;
+    auto f = std::make_shared<Pegel::Fahrt> (Pegel::berechne (Pegel::analysiere (lerner, l, wert ("atmerEmpf") / 100), vorgaben (gain)));
+    if (edits->gewollt) f->ride.clear();
+    return f;
 }
 
 void LevelProzessor::nimmKurveWeg()
@@ -476,6 +492,23 @@ Pegel::Ergebnis LevelProzessor::ergebnis() const
     v.raster = wert ("raster") > 0.5; v.lautererKanal = wert ("stereo") < 0.5;
     v.messwert = (Pegel::Messwert) (int) wert ("messwert"); v.messart = (Pegel::Messart) (int) wert ("messart");
     v.von = edits->messVon; v.bis = edits->messBis;
+    if (meineRolle != normaleRolle)
+    {
+        // second instance at the end of the chain
+        auto* erste = Verbund::vorgaenger (*this);
+        if (erste == nullptr) { auto e = Pegel::werteAus (lerner, v); e.genug = false; return e; }
+        if (meineRolle == balanceRolle)              // takes the gain of the first one back, the faders stay right
+        {
+            Pegel::Ergebnis e = lerner.ende() > 0 ? Pegel::werteAus (lerner, v) : Pegel::Ergebnis();
+            e.genug = true; e.spitzeBremst = e.inToleranz = e.amAnschlag = e.nurRauschen = e.einzelneSpitze = false;
+            e.gain = juce::jlimit (-48.0, 48.0, -(erste->wert ("gain") + erste->preGain()));
+            return e;
+        }
+        const auto davor = erste->ergebnis();        // same loudness as before the chain
+        if (! davor.genug) { auto e = Pegel::werteAus (lerner, v); e.genug = false; return e; }
+        v.messwert = Pegel::Messwert::lufsGesamt; v.messart = Pegel::Messart::durchschnitt; v.spitzenSchutz = false;
+        v.ziel = Pegel::lufs (erste->lerner, v.messwert, v.anteil) + erste->wert ("gain") + erste->preGain();
+    }
     return Pegel::werteAus (lerner, v);
 }
 
@@ -495,15 +528,9 @@ bool LevelProzessor::wendeAn()
     merkeStand();
     if (wert ("pregain") > 0.5) { preEingerechnet = preEingerechnet + e.gain; setze (werte, "gain", 0); }
     else setze (werte, "gain", (float) e.gain);
-    if (! lerner.laeuft() && (inBenutzung == nullptr || inBenutzung->stand != datenStand.load()))
+    if (! lerner.laeuft() && lerner.ende() > 0 && meineRolle == normaleRolle && (inBenutzung == nullptr || inBenutzung->stand != datenStand.load() || inBenutzung->eigene != nullptr))
     {
-        // the same way through the packed form as a saved project: after loading everything is identical
-        auto g = std::make_shared<Gelernt>();
-        g->punkte = std::make_unique<Pegel::Lerner>();
-        g->punkte->setzeAufnahme (lerner.aufnahme());
-        const auto v = Pegel::packe (lerner);
-        Pegel::entpacke (*g->punkte, v.data(), v.size());
-        g->filter = gelerntMit; g->gepackt = packe (lerner); g->stand = datenStand.load();
+        auto g = macheGelernt (lerner, nullptr);
         const juce::ScopedLock sl (rechenSperre);
         inBenutzung = std::move (g);
     }
@@ -513,9 +540,138 @@ bool LevelProzessor::wendeAn()
     return true;
 }
 
+std::shared_ptr<LevelProzessor::Gelernt> LevelProzessor::macheGelernt (const Pegel::Lerner& kurve, const Pegel::Lerner* eigene) const
+{
+    // the same way through the packed form as a saved project: after loading everything is identical
+    auto g = std::make_shared<Gelernt>();
+    const auto kopie = [] (const Pegel::Lerner& l)
+    {
+        auto k = std::make_unique<Pegel::Lerner>(); k->setzeAufnahme (l.aufnahme());
+        const auto v = Pegel::packe (l); Pegel::entpacke (*k, v.data(), v.size());
+        return k;
+    };
+    g->punkte = kopie (kurve); g->gepackt = packe (kurve);
+    if (eigene != nullptr) { g->eigene = kopie (*eigene); g->eigeneGepackt = packe (*eigene); }
+    g->filter = gelerntMit; g->stand = datenStand.load();
+    return g;
+}
+
+void LevelProzessor::wendeAnInGruppe (double gain, const Pegel::Lerner& gemeinsam, const LevelProzessor& fuehrt)
+{
+    if (sperre) return;
+    merkeStand();
+    if (&fuehrt != this)                             // one curve needs one set of controls
+        for (auto* id : { "ride", "spanne", "hoch", "runter", "zeitebene", "tempoHoch", "tempoRunter", "tempoGleich", "dynamik", "schutz", "toene", "staerke", "weich", "atmer", "atmerEmpf", "stille",
+                          "stilleDb", "pauseSchwelle", "pauseKurz", "schliessen", "oeffnen", "vorlauf", "nachlauf", "abstand" }) setze (werte, id, (float) fuehrt.wert (id));
+    if (wert ("pregain") > 0.5) { preEingerechnet = gain; setze (werte, "gain", 0); }
+    else setze (werte, "gain", (float) (gain - preEingerechnet));
+    auto g = macheGelernt (gemeinsam, &lerner);
+    g->gain = gain;
+    { const juce::ScopedLock sl (rechenSperre); inBenutzung = std::move (g); if (&fuehrt != this) edits = fuehrt.edits; }
+    rechneKurve();
+    merkeStand();
+}
+
+juce::String LevelProzessor::spurname() const { return platz >= 0 ? kopf().plaetze[platz].kanalName.lies() : juce::String(); }
+
+const Pegel::Ergebnis& LevelProzessor::letztesErgebnis()
+{
+    std::vector<float> k;
+    for (auto* id : { "ziel", "messwert", "messart", "anteil", "spitzenAn", "spitzen", "stereo", "toleranz", "raster", "pregain", "gain" }) k.push_back ((float) wert (id));
+    k.push_back ((float) datenStand.load()); k.push_back ((float) preEingerechnet.load()); k.push_back ((float) edits->messVon); k.push_back ((float) edits->messBis); k.push_back ((float) meineRolle.load());
+    if (lerner.laeuft()) k.push_back ((float) (lerner.ende() / 100));
+    if (meineRolle != normaleRolle) if (auto* v = Verbund::vorgaenger (*this)) { k.push_back ((float) v->wert ("gain")); k.push_back ((float) v->datenStand.load()); }
+    if (k != cacheFuer) { cache = ergebnis(); cacheFuer = std::move (k); }
+    return cache;
+}
+
+juce::String LevelProzessor::warnung (const Pegel::Ergebnis& e) const
+{
+    auto db = [] (double v) { return zahl (v, 1); };
+    if (! hatGelernt() || edits->gewollt) return {};
+    if (filterGeaendert()) return U8 ("Mess-Filter geändert: neu lernen");
+    if (passtNichtBei.load() >= 0) return U8 ("Ton passt ab ") + juce::String (passtNichtBei.load() / 60) + ":" + juce::String (passtNichtBei.load() % 60).paddedLeft ('0', 2) + U8 (" nicht mehr zur Kurve");
+    if (e.nurRauschen) return U8 ("fast nur Rauschen, kein Vorschlag");
+    if (e.uebersteuert) return U8 ("übersteuert an ") + juce::String (e.uebersteuertStellen) + " Stellen";
+    if (e.amAnschlag) return U8 ("mehr als 48 dB nötig");
+    if (e.einzelneSpitze) return U8 ("einzelne Spitze bei ") + juce::String ((int) e.spitzeBei / 60) + ":" + juce::String ((int) e.spitzeBei % 60).paddedLeft ('0', 2) + " bremst um " + db (e.ohneSpitze - e.gain) + " dB";
+    if (e.spitzeBremst) return U8 ("Spitzen-Schutz: ") + db (e.fehltZumZiel) + " dB unter dem Ziel";
+    if (e.gleichspannung) return "Gleichspannung " + db (e.gleichspannungDb) + " dBFS";
+    if (e.rauscht) return "Rauschen in Pausen " + db (e.grundrauschen) + " dBFS";
+    if (e.zuLeise) return "sehr leise aufgenommen";
+    if ((int) wert ("messart") == 1 && e.schlagStreuung > 6) return U8 ("Schläge schwanken um ") + db (e.schlagStreuung) + " dB";
+    return {};
+}
+
+//==============================================================================
+void LevelProzessor::ladeVorlage (const juce::String& i, const juce::String& g, const juce::String& name, const Vorlagen::Werte* eigene)
+{
+    if (sperre) return;
+    Vorlage v { i, g, name, {} };
+    if (eigene != nullptr) v.werte = *eigene;
+    else if (auto* q = Vorlagen::instrument (i)) v.werte = Vorlagen::werte (*q, Vorlagen::genre (g));
+    if (v.werte.empty()) return;
+    merkeStand();
+    vorlage = std::move (v);
+    for (auto& [id, w] : vorlage.werte)
+        if (auto* p = werte.getParameter (id); p != nullptr && ! hatSchloss (id) && id != "gain" && id != "bypass" && id != "pregain") setze (werte, id, juce::jlimit (p->getNormalisableRange().start, p->getNormalisableRange().end, (float) w));
+    rechneKurve();
+    merkeStand();
+}
+bool LevelProzessor::abweichend (const juce::String& id) const
+{
+    const auto i = vorlage.werte.find (id);
+    if (i == vorlage.werte.end()) return false;
+    auto* p = werte.getParameter (id);
+    return p != nullptr && std::abs (p->getValue() - p->convertTo0to1 ((float) i->second)) > 0.0006f;
+}
+juce::String LevelProzessor::vorlagenName() const
+{
+    if (vorlage.werte.empty()) return "Kein Preset";
+    juce::String s = vorlage.name;
+    if (s.isEmpty()) { if (auto* i = Vorlagen::instrument (vorlage.instrument)) s = U8 (i->name); if (auto* g = Vorlagen::genre (vorlage.genre)) s << " / " << U8 (g->name); }
+    for (auto& [id, w] : vorlage.werte) if (abweichend (id)) return s + " (angepasst)";
+    return s;
+}
+Vorlagen::Werte LevelProzessor::jetzigeWerte() const
+{
+    Vorlagen::Werte w;
+    for (auto* p : getParameters())
+        if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (p)) if (const auto id = r->getParameterID(); id != "gain" && id != "bypass" && id != "pregain") w[id] = std::round ((double) r->convertFrom0to1 (r->getValue()) * 1000) / 1000;
+    return w;
+}
+bool LevelProzessor::lerneReferenz (const juce::File& f, juce::String& meldung)
+{
+    juce::AudioFormatManager m; m.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> r (m.createReaderFor (f));
+    if (r == nullptr) { meldung = U8 ("Diese Datei lässt sich nicht lesen."); return false; }
+    Pegel::Lerner l; l.vorbereiten (r->sampleRate);
+    Pegel::Lerner::Filter fi; fi.lowCut = wert ("lowcutAn") > 0.5; fi.lowCutHz = wert ("lowcut"); fi.sLaute = wert ("slaute") / 100;
+    const int k = (int) juce::jlimit (1u, 2u, r->numChannels);
+    l.starte (fi, k, 0);
+    juce::AudioBuffer<float> b (k, 8192);
+    const auto n = juce::jmin (r->lengthInSamples, (juce::int64) (r->sampleRate * 1200));
+    for (juce::int64 i = 0; i < n; i += 8192) { const int c = (int) juce::jmin ((juce::int64) 8192, n - i); r->read (&b, 0, c, i, true, k > 1); l.pflegeSpeicher(); l.verarbeite (b.getArrayOfReadPointers(), k, c, i); }
+    l.stoppe();
+    Pegel::Vorgaben v; v.anteil = wert ("anteil") / 100; v.lautererKanal = wert ("stereo") < 0.5; v.messwert = (Pegel::Messwert) (int) wert ("messwert"); v.messart = (Pegel::Messart) (int) wert ("messart");
+    const auto e = Pegel::werteAus (l, v);
+    if (! e.genug) { meldung = "In dieser Datei ist zu wenig zu hören."; return false; }
+    // range: how far 90 % of the words are away from their surroundings
+    Pegel::FahrtVorgaben fv; fv.spanne = 0; fv.weich = 0; fv.hoch = fv.runter = 24; fv.toene = false; fv.zeitebene = wert ("zeitebene"); fv.schutz = e.laut - 35;
+    std::vector<float> d; for (auto& x : Pegel::berechne (Pegel::analysiere (l, v.lautererKanal), fv).einheiten) d.push_back (std::abs (x.ride));
+    std::sort (d.begin(), d.end());
+    const double spanne = d.empty() ? 6.0 : juce::jlimit (2.0, 24.0, 2.0 * (double) d[(size_t) (0.9 * (double) (d.size() - 1))]);
+    merkeStand();
+    if (! hatSchloss ("ziel")) setze (werte, "ziel", (float) juce::jlimit (-40.0, 0.0, e.gemessen));
+    if (! hatSchloss ("spanne")) setze (werte, "spanne", (float) spanne);
+    merkeStand();
+    meldung = "Aus " + f.getFileNameWithoutExtension() + ": Ziel " + zahl (e.gemessen, 1) + ", erlaubter Unterschied " + zahl (spanne, 1) + " dB";
+    return true;
+}
+
 LevelProzessor::Stand LevelProzessor::jetzt() const
 {
-    Stand s; s.pre = preEingerechnet; s.g = inBenutzung; s.b = edits;
+    Stand s; s.pre = preEingerechnet; s.g = inBenutzung; s.b = edits; s.v = vorlage;
     for (auto* p : getParameters()) if (p != bypass) s.w.push_back (p->getValue());
     return s;
 }
@@ -524,7 +680,7 @@ void LevelProzessor::stelleHer (const Stand& s)
     size_t i = 0;
     for (auto* p : getParameters())
         if (p != bypass) { const float v = s.w[i++]; if (! juce::exactlyEqual (v, p->getValue())) { p->beginChangeGesture(); p->setValueNotifyingHost (v); p->endChangeGesture(); } }
-    preEingerechnet = s.pre;
+    preEingerechnet = s.pre; vorlage = s.v;
     { const juce::ScopedLock sl (rechenSperre); inBenutzung = s.g; edits = s.b != nullptr ? s.b : std::make_shared<const Bearbeitung>(); }
     rechneKurve();
 }
@@ -614,6 +770,7 @@ static void schreibe (juce::XmlElement& x, const LevelProzessor::Bearbeitung& b)
     for (auto& h : b.hand) { auto* e = x.createNewChildElement ("Hand"); e->setAttribute ("von", zahlText (h.von)); e->setAttribute ("bis", zahlText (h.bis)); e->setAttribute ("db", zahlText (h.db)); if (h.gewollt) e->setAttribute ("gewollt", 1); }
     for (auto& t : b.teile) { auto* e = x.createNewChildElement ("Teil"); e->setAttribute ("ab", zahlText (t.ab)); e->setAttribute ("art", t.art); e->setAttribute ("db", zahlText (t.db)); }
     for (double o : b.offen) x.createNewChildElement ("Offen")->setAttribute ("bei", zahlText (o));
+    if (b.gewollt) x.setAttribute ("gewollt", 1);
     if (b.messBis > b.messVon) { x.setAttribute ("messVon", zahlText (b.messVon)); x.setAttribute ("messBis", zahlText (b.messBis)); }
 }
 static LevelProzessor::Bearbeitung liesBearbeitung (const juce::XmlElement* x)
@@ -627,6 +784,7 @@ static LevelProzessor::Bearbeitung liesBearbeitung (const juce::XmlElement* x)
         else if (e->hasTagName ("Teil") && b.teile.size() < 200) b.teile.push_back ({ z (*e, "ab", 0, 20000), juce::jlimit (0, 7, e->getIntAttribute ("art")), z (*e, "db", -12, 12) });
         else if (e->hasTagName ("Offen") && b.offen.size() < 5000) b.offen.push_back (z (*e, "bei", 0, 20000));
     }
+    b.gewollt = x->getBoolAttribute ("gewollt");
     b.messVon = z (*x, "messVon", 0, 20000); b.messBis = z (*x, "messBis", 0, 20000);
     std::sort (b.teile.begin(), b.teile.end(), [] (auto& p, auto& q) { return p.ab < q.ab; });
     return b;
@@ -656,6 +814,12 @@ void LevelProzessor::getStateInformation (juce::MemoryBlock& m)
     ::schreibe (*x.createNewChildElement ("Bearbeitung"), *edits);
     if (! schloesser.empty()) { juce::StringArray a; for (auto& i : schloesser) a.add (i); x.setAttribute ("schloesser", a.joinIntoString (" ")); }
     x.setAttribute ("ab", ab);
+    x.setAttribute ("gruppe", gruppenNr.load()); x.setAttribute ("rolle", meineRolle.load()); x.setAttribute ("fenster", (double) fensterMass.load());
+    if (hatVorlage())
+    {
+        auto* e = x.createNewChildElement ("Vorlage"); e->setAttribute ("instrument", vorlage.instrument); e->setAttribute ("genre", vorlage.genre); e->setAttribute ("name", vorlage.name);
+        for (auto& [id, w] : vorlage.werte) e->setAttribute (id, w);
+    }
     if (const auto& o = abStand[1 - ab]; ! o.w.empty())
     {
         auto* e = x.createNewChildElement ("AndererPlatz");
@@ -663,12 +827,13 @@ void LevelProzessor::getStateInformation (juce::MemoryBlock& m)
         if (o.b != nullptr) ::schreibe (*e->createNewChildElement ("Bearbeitung"), *o.b);
     }
     const auto g = inBenutzung;
-    const bool gleich = g != nullptr && g->stand == datenStand.load();
-    if (g != nullptr) { auto* d = x.createNewChildElement ("Angewendet"); schreibe (*d, *g->punkte, g->filter, g->gepackt); d->setAttribute ("gain", g->gain); d->setAttribute ("gleich", gleich); }
+    const bool gleich = g != nullptr && g->eigene == nullptr && g->stand == datenStand.load();
+    if (g != nullptr) { auto* d = x.createNewChildElement ("Angewendet"); schreibe (*d, *g->punkte, g->filter, g->gepackt); d->setAttribute ("gain", g->gain); d->setAttribute ("gleich", gleich);
+        if (g->eigene != nullptr) schreibe (*x.createNewChildElement ("Eigene"), *g->eigene, g->filter, g->eigeneGepackt); }
     if (! gleich && lerner.ende() > 0 && ! lerner.laeuft())
     {
         if (const int s = datenStand.load(); s != gepacktFuer) { gepackt = packe (lerner); gepacktFuer = s; }      // Cubase asks often, pack only once
-        schreibe (*x.createNewChildElement ("Gelernt"), lerner, gelerntMit, gepackt);
+        auto* d = x.createNewChildElement ("Gelernt"); schreibe (*d, lerner, gelerntMit, gepackt); d->setAttribute ("angewendet", g != nullptr && g->stand == datenStand.load());
     }
     copyXmlToBinary (x, m);
 }
@@ -695,6 +860,15 @@ void LevelProzessor::setStateInformation (const void* daten, int n)
     for (auto& i : juce::StringArray::fromTokens (x->getStringAttribute ("schloesser"), " ", {})) if (werte.getParameter (i) != nullptr) schloesser.insert (i);
     ab = juce::jlimit (0, 1, x->getIntAttribute ("ab"));
     abStand[0] = {}; abStand[1] = {};
+    gruppenNr = juce::jlimit (0, 32, x->getIntAttribute ("gruppe")); meineRolle = juce::jlimit (0, 2, x->getIntAttribute ("rolle"));
+    fensterMass = juce::jlimit (0.6f, 3.0f, (float) x->getDoubleAttribute ("fenster", 1));
+    vorlage = {};
+    if (auto* e = x->getChildByName ("Vorlage"))
+    {
+        vorlage.instrument = e->getStringAttribute ("instrument"); vorlage.genre = e->getStringAttribute ("genre"); vorlage.name = e->getStringAttribute ("name");
+        for (int i = 0; i < e->getNumAttributes(); ++i)
+            if (auto* p = werte.getParameter (e->getAttributeName (i)); p != nullptr) if (const double w = e->getAttributeValue (i).getDoubleValue(); std::isfinite (w)) vorlage.werte[e->getAttributeName (i)] = w;
+    }
     lerner.stoppe();
     lerner.leere();
     ++datenStand;
@@ -708,10 +882,15 @@ void LevelProzessor::setStateInformation (const void* daten, int n)
             g->gain = gutPre (d->getDoubleAttribute ("gain"));
             g->stand = -1;
             if (d->getBoolAttribute ("gleich") && lies (*d, lerner, gelerntMit)) g->stand = datenStand.load();
+            if (auto* o = x->getChildByName ("Eigene"))
+            {
+                g->eigene = std::make_unique<Pegel::Lerner>(); Pegel::Lerner::Filter egal;
+                if (lies (*o, *g->eigene, egal)) g->eigeneGepackt.fromBase64Encoding (o->getStringAttribute ("daten")); else g->eigene = nullptr;
+            }
         }
         else g = nullptr;
     }
-    if (auto* d = x->getChildByName ("Gelernt")) { lies (*d, lerner, gelerntMit); if (g != nullptr) g->stand = -1; }
+    if (auto* d = x->getChildByName ("Gelernt")) { lies (*d, lerner, gelerntMit); if (g != nullptr) g->stand = d->getBoolAttribute ("angewendet") ? datenStand.load() : -1; }
     {
         const juce::ScopedLock sl2 (rechenSperre);
         inBenutzung = g;

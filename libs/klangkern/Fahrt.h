@@ -90,6 +90,7 @@ namespace Pegel
         }
     };
     Fahrt berechne (const Analyse&, const FahrtVorgaben&);
+    void setzeVergleich (Fahrt&, const Lerner&);         // compare with other points than the ones the curve is made of
 
     // How much a compressor behind the plugin would move, 5 % to 95 % of the units, in dB
     struct Kompressor { double schwelle = -18, ratio = 4, knie = 0; };

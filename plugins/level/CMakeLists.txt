@@ -10,6 +10,6 @@ juce_add_plugin(SpatzelinoLevel
     NEEDS_MIDI_OUTPUT FALSE
     VST3_CATEGORIES Fx Dynamics
     COPY_PLUGIN_AFTER_BUILD FALSE)
-target_sources(SpatzelinoLevel PRIVATE LevelProzessor.cpp LevelBedienfeld.cpp)
+target_sources(SpatzelinoLevel PRIVATE LevelProzessor.cpp LevelBedienfeld.cpp Zeitleiste.cpp Uebersicht.cpp Vorlagen.cpp Verbund.cpp)
 target_link_libraries(SpatzelinoLevel PRIVATE spatzelino_basis
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)

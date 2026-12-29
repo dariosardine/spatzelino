@@ -1,6 +1,7 @@
 // Tests of Spatzelino Level. Call: LevelTests [path of the .vst3] [folder for pictures]
 #include "LevelProzessor.h"
 #include "LevelBedienfeld.h"
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <cstring>
 #include <random>
 #include <chrono>
@@ -200,6 +201,7 @@ static void bedienung()
 }
 
 #include "LevelKurve.inc"
+#include "LevelVerbund.inc"
 
 static void leistung()
 {
@@ -214,18 +216,25 @@ static void leistung()
     std::cout << "  4-Minuten-Spur: " << s.getSize() / 1024 << " KB im Projekt, Auswertung " << juce::String (ms, 1) << " ms" << std::endl;
 }
 
-static void bild (LevelProzessor& p, const juce::File& ordner, const char* name)
+static void nimm (juce::AudioProcessorEditor& e, const juce::File& o, const char* name)
 {
-    std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
-    ordner.createDirectory(); auto f = ordner.getChildFile (juce::String (name) + ".png"); f.deleteFile();
-    juce::FileOutputStream o (f); juce::PNGImageFormat png; png.writeImageToStream (e->createComponentSnapshot (e->getLocalBounds(), true, 1.5f), o);
+    for (int i = 0; i < 8; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
+    juce::FileOutputStream s (o.getChildFile (juce::String (name) + ".png")); s.setPosition (0); s.truncate(); juce::PNGImageFormat png; png.writeImageToStream (e.createComponentSnapshot (e.getLocalBounds(), true, 1.3f), s);
 }
+static void spurname (LevelProzessor& p, const char* n, int nr, juce::uint32 farbe) { if (p.platzNummer() < 0) return; auto& q = Verzeichnis::kopf().plaetze[p.platzNummer()]; q.kanalName.schreibe (n); q.kanalIndex.store (nr); q.kanalHash.store ((std::uint64_t) nr + 1000); q.farbe.store (farbe); }
 static void bilder (const juce::File& o)
 {
-    { LevelProzessor p; p.prepareToPlay (48000, 512); bild (p, o, "level_start"); }
-    const Klang k = [] (double t, int c) { return (std::fmod (t, 9) < 6.5 ? 0.09 : 0.0) * (t > 40 && t < 80 ? 2.2 : 1) * std::sin (1500 * t + c) * (0.55 + 0.45 * std::sin (5 * t) * std::sin (0.7 * t)) + 0.00004 * rauschen (t, c); };
-    { LevelProzessor p; lerne (p, k, 120); bild (p, o, "level_gelernt"); p.wendeAn(); bild (p, o, "level_angewendet"); }
-    { LevelProzessor p; setze (p, "messart", 1); setze (p, "messwert", 1); setze (p, "pregain", 1); setze (p, "spitzen", -12); lerne (p, [&] (double t, int c) { return juce::jlimit (-0.9, 0.9, 40 * k (t, c) * std::exp (-std::fmod (t, 0.5) * 20)) + 0.01; }, 60); p.setzeSperre (true); bild (p, o, "level_warnungen"); }
+    o.createDirectory();
+    { LevelProzessor p; p.prepareToPlay (48000, 512); spurname (p, "Lead Vocal Intim", 1, 0xffc86dd7); std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor()); nimm (*e, o, "1_start"); }
+    LevelProzessor p; spurname (p, "Lead Vocal Klimax", 1, 0xffc86dd7); lerne (p, gesangTest, 28);
+    std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor()); auto* b = dynamic_cast<LevelBedienfeld*> (e.get());
+    p.ladeVorlage ("leadvocal", "indie"); setze (p, "spanne", 4); setze (p, "atmer", -12); p.setzeSchloss ("dynamik", true); nimm (*e, o, "2_gelernt");
+    p.bearbeite ([] (auto& x) { x.teile = { { 0, 2, 0 }, { 8, 4, 1 }, { 18.5, 2, 0 } }; x.hand.push_back ({ 11.7, 13.1, 2.5, false }); }); p.wendeAn(); nimm (*e, o, "3_ride");
+    b->zeigeReiter (1); nimm (*e, o, "4_pausen"); b->zeigeReiter (2); nimm (*e, o, "5_messung"); b->zeigeReiter (3); nimm (*e, o, "6_vergleich");
+    std::vector<std::unique_ptr<LevelProzessor>> l; int nr = 2;
+    for (auto* n : { "Backing Vocal", "E-Bass", "Kick In", "Snare Top", "OH L", "OH R", "Akustikgitarre", "Klavier" })
+    { l.push_back (std::make_unique<LevelProzessor>()); auto& q = *l.back(); spurname (q, n, nr++, 0xff4cc9f0u + (unsigned) nr * 0x2030u); if (auto* i = Vorlagen::erkenne (juce::String::fromUTF8 (n))) q.ladeVorlage (i->id, "indie"); if (nr % 5 != 0) lerne (q, sinus (-20 - nr), 4); if (nr % 3 == 0) q.wendeAn(); }
+    Verbund::koppele ({ l[4].get(), l[5].get() }, 1); b->zeigeAlleSpuren (true); nimm (*e, o, "7_alle"); std::cout << Verbund::bericht() << std::endl;
 }
 
 static void echt (const juce::String& pfad)
@@ -242,7 +251,7 @@ static void echt (const juce::String& pfad)
 int main (int n, char** v)
 {
     juce::ScopedJuceInitialiser_GUI init;
-    bitgenau<float> ("32 Bit"); bitgenau<double> ("64 Bit"); messung(); musik(); check(); bedienung(); kurve(); bassUndTon(); leistung();
+    bitgenau<float> ("32 Bit"); bitgenau<double> ("64 Bit"); messung(); musik(); check(); bedienung(); kurve(); bassUndTon(); vorlagen(); verbund(); leistung();
     if (n > 1) echt (juce::String::fromUTF8 (v[1]));
     if (n > 2) bilder (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String::fromUTF8 (v[2])));
     std::cout << geprueft << " Pruefungen, " << fehler << " Fehler" << std::endl;

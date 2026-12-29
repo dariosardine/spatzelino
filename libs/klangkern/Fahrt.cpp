@@ -263,6 +263,29 @@ namespace
     }
 }
 
+template <typename Da> static void vergleich (Fahrt& f, const std::vector<float>& spitze, Da&& da)
+{
+    constexpr int proBlock = proSekunde / Vergleich::proSek;
+    const int n = (int) spitze.size();
+    f.soll.clear();
+    std::vector<float> w;
+    for (int i = 0; i < n; i += proBlock)
+    {
+        float m = -200;
+        for (int j = i; j < std::min (n, i + proBlock); ++j) m = m > 100 || ! da (j) ? 999.0f : std::max (m, spitze[(size_t) j]);
+        f.soll.push_back (m > 100 ? 999.0f : std::round (m));
+        if (m < 100 && m > -100) w.push_back (m);
+    }
+    f.laut = -200;
+    if (! w.empty()) { const auto k = std::min<size_t> (20, w.size() / 2); std::nth_element (w.begin(), w.begin() + (std::ptrdiff_t) k, w.end(), std::greater<>()); f.laut = w[k]; }
+}
+void setzeVergleich (Fahrt& f, const Lerner& l)
+{
+    std::vector<float> s ((size_t) l.ende(), -200.0f); std::vector<char> da (s.size(), 0);
+    for (int i = 0; i < l.ende(); ++i) if (auto* p = l.punkt (i); p != nullptr && p->gueltig.load() != 0) { s[(size_t) i] = (float) inDb (p->spitze.load()); da[(size_t) i] = 1; }
+    vergleich (f, s, [&] (int i) { return da[(size_t) i] != 0; });
+}
+
 Fahrt berechne (const Analyse& a, const FahrtVorgaben& v)
 {
     Fahrt f;
@@ -273,15 +296,7 @@ Fahrt berechne (const Analyse& a, const FahrtVorgaben& v)
     auto handBei = [&] (double t) -> const Korrektur* { for (auto it = v.hand.rbegin(); it != v.hand.rend(); ++it) if (t >= it->von && t < it->bis) return &*it; return nullptr; };
     auto teilBei = [&] (double t) { int r = -1; for (size_t i = 0; i < v.teile.size(); ++i) if (v.teile[i].ab <= t + 1e-6) r = (int) i; return r; };
 
-    // for the comparison with the running song
-    constexpr int proBlock = proSekunde / Vergleich::proSek;
-    for (int i = 0; i < n; i += proBlock)
-    {
-        float m = -200;
-        for (int j = i; j < std::min (n, i + proBlock); ++j) m = a.art[(size_t) j] == artUngelernt ? 999.0f : std::max (m, a.spitze[(size_t) j]);
-        f.soll.push_back (m > 100 ? 999.0f : std::round (m));
-    }
-    { std::vector<float> w; for (float x : f.soll) if (x < 100 && x > -100) w.push_back (x); if (! w.empty()) { const auto k = std::min<size_t> (20, w.size() / 2); std::nth_element (w.begin(), w.begin() + (std::ptrdiff_t) k, w.end(), std::greater<>()); f.laut = w[k]; } }
+    vergleich (f, a.spitze, [&] (int i) { return a.art[(size_t) i] != artUngelernt; });
 
     auto e = teileEin (a, v);
     std::vector<double> musik;                                           // level without the rumble: is this really playing?

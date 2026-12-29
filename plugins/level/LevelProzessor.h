@@ -2,6 +2,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "fundament/HostDaten.h"
 #include "klangkern/Fahrt.h"
+#include "Verbund.h"
+#include "Vorlagen.h"
 #include <set>
 
 // Spatzelino Level: measure, fixed gain, ride along the song position, silence in pauses.
@@ -61,6 +63,7 @@ public:
     {
         std::vector<Pegel::Korrektur> hand; std::vector<Pegel::Songteil> teile; std::vector<double> offen;
         double messVon = 0, messBis = 0;         // measured section
+        bool gewollt = false;                    // the whole track: no warnings, no ride
     };
     std::shared_ptr<const Bearbeitung> bearbeitung() const { return edits; }
     void bearbeite (std::function<void (Bearbeitung&)>);        // makes a history step
@@ -68,7 +71,9 @@ public:
     // The learned data that is in use. A new learning replaces it only after "Anwenden".
     struct Gelernt
     {
-        std::unique_ptr<Pegel::Lerner> punkte; Pegel::Lerner::Filter filter; double gain = 0; int stand = 0;
+        std::unique_ptr<Pegel::Lerner> punkte;   // the curve comes from these
+        std::unique_ptr<Pegel::Lerner> eigene; juce::MemoryBlock eigeneGepackt;   // only in a group: this track alone, for the comparison
+         Pegel::Lerner::Filter filter; double gain = 0; int stand = 0;
         juce::MemoryBlock gepackt;
         Pegel::Analyse analyse; double empfindlichkeit = -1; bool lauterer = true;
     };
@@ -77,7 +82,10 @@ public:
     bool neuesNichtAngewendet() const { return hatGelernt() && ! lernt() && (inBenutzung == nullptr || inBenutzung->stand != datenStand.load()); }
     void rechneJetzt() { rechneKurve(); }
     void nimmKurveWeg();                         // back to the fixed gain only
-    Pegel::FahrtVorgaben vorgaben() const;
+    Pegel::FahrtVorgaben vorgaben (double gain) const;
+    std::shared_ptr<const Pegel::Fahrt> vorschau (double gain) const;   // what "Anwenden" would do
+    int lernStand() const { return datenStand.load(); }
+    std::atomic<float> fensterMass { 1 };        // size of the window, saved in the project
     double lautheitsUnterschied() const;         // dB, after minus before, for a fair comparison
 
     enum Hoeren { normal, differenz, vorherGleichLaut };
@@ -98,6 +106,30 @@ public:
     // locks for single controls: a preset leaves them alone
     bool hatSchloss (const juce::String& id) const { return schloesser.count (id) > 0; }
     void setzeSchloss (const juce::String& id, bool an) { if (an) schloesser.insert (id); else schloesser.erase (id); }
+
+    // presets
+    void ladeVorlage (const juce::String& instrument, const juce::String& genre, const juce::String& eigenerName = {}, const Vorlagen::Werte* eigeneWerte = nullptr);
+    void vergissVorlage() { vorlage = {}; }     // back to manual, all values stay
+    bool hatVorlage() const { return ! vorlage.werte.empty(); }
+    juce::String vorlagenName() const;           // with "angepasst" if something was changed
+    juce::String instrumentId() const { return vorlage.instrument; }
+    juce::String genreId() const { return vorlage.genre; }
+    bool abweichend (const juce::String& id) const;
+    const Vorlagen::Werte& vorlagenWerte() const { return vorlage.werte; }
+    Vorlagen::Werte jetzigeWerte() const;
+    bool lerneReferenz (const juce::File&, juce::String& meldung);      // a good single track gives target and range
+
+    // together with the other instances
+    juce::String spurname() const;
+    bool istBus() const { auto* i = Vorlagen::instrument (vorlage.instrument); return i != nullptr && juce::String (i->gruppe) == "Busse"; }
+    int gruppe() const noexcept { return gruppenNr; }
+    void setzeGruppe (int g) { gruppenNr = g; }
+    void wendeAnInGruppe (double gain, const Pegel::Lerner& gemeinsam, const LevelProzessor& fuehrt);
+    enum Rolle { normaleRolle, balanceRolle, abgleichRolle };           // the last two: second instance at the end of the chain
+    int rolle() const noexcept { return meineRolle; }
+    void setzeRolle (int r) { meineRolle = r; }
+    const Pegel::Ergebnis& letztesErgebnis();    // cached
+    juce::String warnung (const Pegel::Ergebnis&) const;                // the most important one
 
     bool gesperrt() const noexcept { return sperre; }
     void setzeSperre (bool s) { sperre = s; }
@@ -136,10 +168,11 @@ private:
     void schreibe (juce::XmlElement&, const Pegel::Lerner&, const Pegel::Lerner::Filter&, const juce::MemoryBlock&) const;
     bool lies (const juce::XmlElement&, Pegel::Lerner&, Pegel::Lerner::Filter&) const;
 
+    struct Vorlage { juce::String instrument, genre, name; Vorlagen::Werte werte; bool operator== (const Vorlage&) const = default; };
     struct Stand
     {
-        std::vector<float> w; double pre; std::shared_ptr<Gelernt> g; std::shared_ptr<const Bearbeitung> b;
-        bool operator== (const Stand& o) const { return w == o.w && juce::exactlyEqual (pre, o.pre) && g == o.g && b == o.b; }
+        std::vector<float> w; double pre; std::shared_ptr<Gelernt> g; std::shared_ptr<const Bearbeitung> b; Vorlage v {};
+        bool operator== (const Stand& o) const { return w == o.w && v == o.v && juce::exactlyEqual (pre, o.pre) && g == o.g && b == o.b; }
     };
     Stand jetzt() const;
     void stelleHer (const Stand&);
@@ -158,6 +191,10 @@ private:
     std::vector<Stand> verlauf; int stelle = -1;
     Stand abStand[2]; int ab = 0;
     std::set<juce::String> schloesser;
+    Vorlage vorlage;
+    std::atomic<int> gruppenNr { 0 }, meineRolle { 0 };
+    Pegel::Ergebnis cache; std::vector<float> cacheFuer;
+    std::shared_ptr<Gelernt> macheGelernt (const Pegel::Lerner& kurve, const Pegel::Lerner* eigene) const;
 
     std::shared_ptr<Gelernt> inBenutzung;
     std::shared_ptr<const Bearbeitung> edits = std::make_shared<Bearbeitung>();

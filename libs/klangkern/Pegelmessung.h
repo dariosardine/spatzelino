@@ -114,6 +114,7 @@ namespace Pegel
         bool genug = false;              // false = "not enough heard", nothing is proposed
         double aktivSekunden = 0, gehoertSekunden = 0;
         int schlaege = 0;
+        double schlagStreuung = 0;       // dB between soft and strong hits (10 % to 90 % of the strong ones)
         double gemessen = stille;        // the value that is put on the target
         double hoechsteSpitze = stille;
         double leise = stille, laut = stille;   // 10 % and 95 % of the active time (RMS 300 ms)
