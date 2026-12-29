@@ -330,13 +330,14 @@ void LevelBedienfeld::aktualisiere()
     anwenden.setEnabled (frei && neu);
 
     // preview of the compressor and the dynamics after the ride
-    const auto* k = leiste.kurve(); std::vector<float> kw { (float) p.wert ("kSchwelle"), (float) p.wert ("kRatio"), (float) p.wert ("kKnie"), (float) erg.gain, (float) p.wert ("gain"), rideAn ? 1.0f : 0.0f };
+    const auto* k = leiste.kurve(); std::vector<float> kw { (float) p.wert ("kSchwelle"), (float) p.wert ("kRatio"), (float) p.wert ("kKnie"), (float) erg.gain, (float) p.wert ("gain"), rideAn ? 1.0f : 0.0f, stilleAn ? 1.0f : 0.0f, tab == 3 ? 1.0f : 0.0f };
     if (k != schwankungFuer || kw != schwankungWerte)
     {
         schwankungFuer = k; schwankungWerte = kw; schwankung = {}; vorSpanne = nachSpanne = 0;
         if (k != nullptr && ! k->einheiten.empty())
         {
             const double g = (p.neuesNichtAngewendet() ? erg.gain : p.wert ("gain")) + p.preGain();
+            if (tab == 3) ergNach = p.nachher (*k, p.neuesNichtAngewendet() ? erg.gain : p.wert ("raster") > 0.5 ? std::round (p.wert ("gain") / Pegel::rasterDb) * Pegel::rasterDb : p.wert ("gain"));
             schwankung = Pegel::schwankung (*k, { p.wert ("kSchwelle"), p.wert ("kRatio"), p.wert ("kKnie") }, g, rideAn && ! p.bearbeitung()->gewollt);
             std::vector<float> a, b; for (auto& e : k->einheiten) { a.push_back (e.pegel); b.push_back (e.pegel + e.hand + e.musik + (rideAn && ! p.bearbeitung()->gewollt ? e.ride : 0.0f)); }
             std::sort (a.begin(), a.end()); std::sort (b.begin(), b.end()); auto q = [] (const std::vector<float>& v, double x) { return (double) v[(size_t) (x * (double) (v.size() - 1))]; };
@@ -537,14 +538,13 @@ void LevelBedienfeld::zeichneVergleich (juce::Graphics& g)
     g.setFont (font (12.0f)); g.setColour (C::muted);
     g.drawText ("Vorher", x + 200, y - 24, 100, 16, juce::Justification::centredRight); g.drawText ("Nachher", x + 330, y - 24, 110, 16, juce::Justification::centredRight);
     const bool da = p.hatGelernt() && erg.aktivSekunden > 0;
-    const double gn = p.neuesNichtAngewendet() && p.fahrt() == nullptr ? p.wert ("gain") : p.wert ("raster") > 0.5 ? std::round (p.wert ("gain") / Pegel::rasterDb) * Pegel::rasterDb : p.wert ("gain");
+    const bool k = leiste.kurve() != nullptr;
     auto zeile = [&] (const juce::String& n, double a, double b, const char* e, bool zeig = true)
     {
         g.setColour (C::muted); g.setFont (font (13.5f)); g.drawText (n, x, y, 210, 22, juce::Justification::centredLeft); g.setColour (C::text); g.setFont (font (13.5f, 1));
         g.drawText (da && zeig ? db (a) + e : U8 ("–"), x + 200, y, 100, 22, juce::Justification::centredRight); g.drawText (da && zeig ? db (b) + e : U8 ("–"), x + 330, y, 110, 22, juce::Justification::centredRight); y += 29;
     };
-    zeile ("Laute Stellen (RMS)", erg.laut, erg.laut + gn, " dBFS"); zeile ("Leise Stellen (RMS)", erg.leise, erg.leise + gn, " dBFS"); zeile (U8 ("Höchste Spitze"), erg.hoechsteSpitze, erg.hoechsteSpitze + gn, " dBFS");
-    const bool k = leiste.kurve() != nullptr;
+    zeile ("Laute Stellen (RMS)", erg.laut, ergNach.laut, " dBFS", k); zeile ("Leise Stellen (RMS)", erg.leise, ergNach.leise, " dBFS", k); zeile (U8 ("Höchste Spitze"), erg.hoechsteSpitze, ergNach.hoechsteSpitze, " dBFS", k);
     zeile (U8 ("Unterschied der Phrasen"), vorSpanne, nachSpanne, " dB", k); zeile (U8 ("Schwankung am Kompressor"), schwankung.vorher, schwankung.nachher, " dB", k);
     g.setColour (C::muted); g.setFont (font (12.5f));
     g.drawFittedText (U8 ("„Unterschied der Phrasen“ zeigt, was der Ride verändert. Lautstärke täuscht: Zum Anhören deshalb „Vorher, gleich laut“ benutzen."), x, 560, 440, 40, juce::Justification::topLeft, 3, 1.0f);

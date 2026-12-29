@@ -476,6 +476,24 @@ std::shared_ptr<const Pegel::Fahrt> LevelProzessor::vorschau (double gain) const
     return f;
 }
 
+Pegel::Ergebnis LevelProzessor::nachher (const Pegel::Fahrt& f, double gain) const
+{
+    Pegel::Lerner k; k.setzeAufnahme (lerner.aufnahme());
+    Pegel::Leser l1, l2, l3, l4; const bool r = wert ("ride") > 0.5 && ! edits->gewollt, s = wert ("stille") > 0.5;
+    for (int i = 0, n = lerner.ende(); i < n; ++i)
+        if (auto* p = lerner.punkt (i); p != nullptr && p->gueltig.load() != 0)
+        {
+            const double t = (i + 0.5) / Pegel::proSekunde, d = gain + l1 (f.hand, t, 0) + (r ? l2 (f.ride, t, 0) : 0.0);
+            const float g = (float) (Pegel::inFaktor (d) * l3 (f.atmer, t, 1) * (s ? l4 (f.pausen, t, 1) : 1.0)), q = g * g;
+            auto* z = k.erzwinge (i);
+            for (int c = 0; c < 2; ++c) { z->quadrat[c].store (p->quadrat[c].load() * q); z->betrag[c].store (p->betrag[c].load() * g); }
+            z->spitze.store (p->spitze.load() * g); z->k.store (p->k.load() * q); z->gueltig.store (1);
+        }
+    k.setzeEnde (lerner.ende());
+    Pegel::Vorgaben v; v.lautererKanal = wert ("stereo") < 0.5; v.von = edits->messVon; v.bis = edits->messBis;
+    return Pegel::werteAus (k, v);
+}
+
 void LevelProzessor::nimmKurveWeg()
 {
     if (sperre || inBenutzung == nullptr) return;
@@ -859,7 +877,7 @@ LevelProzessor::Garantie LevelProzessor::garantie() const
 {
     if (ungueltig.load()) return Garantie::stumm;
     const auto f = aktiveFahrt;
-    const bool kurve = pLive->load() > 0.5f || pAutoModus->load() > 1.5f || f != nullptr && (! f->hand.empty() || ! f->bass.empty() || ! f->atmer.empty() || (! f->ride.empty() && pRide->load() > 0.5f));
+    const bool kurve = pLive->load() > 0.5f || pAutoModus->load() > 1.5f || (f != nullptr && (! f->hand.empty() || ! f->bass.empty() || ! f->atmer.empty() || (! f->ride.empty() && pRide->load() > 0.5f)));
     if (! kurve && juce::exactlyEqual (sollFaktor (false), 1.0)) return Garantie::bitPerfekt;
     return ! kurve && pRaster->load() > 0.5f ? Garantie::verlustfrei : Garantie::eineRundung;
 }

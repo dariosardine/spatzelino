@@ -60,7 +60,7 @@ private:
     int tab = 0; bool alle = false;
     std::unique_ptr<juce::FileChooser> waehler; std::unique_ptr<juce::AlertWindow> frage;
 
-    Pegel::Ergebnis erg; Pegel::Schwankung schwankung; double nachSpanne = 0, vorSpanne = 0;
+    Pegel::Ergebnis erg, ergNach; Pegel::Schwankung schwankung; double nachSpanne = 0, vorSpanne = 0;
     juce::String meldung; int meldungZeit = 0, takt = 0;
     float anzeigeEin[2] { -100, -100 }, anzeigeAus[2] { -100, -100 }, halteAus = -100; int halten = 0;
     double anzeigeRms = -100;

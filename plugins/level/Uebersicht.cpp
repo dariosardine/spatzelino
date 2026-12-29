@@ -15,6 +15,12 @@ juce::TextButton& Uebersicht::knopf (juce::TextButton& b, const char* t, const c
 }
 Uebersicht::Uebersicht (LevelProzessor& pr) : p (pr)
 {
+    knopf (namen, "Presets nach Namen", "Lädt für jede Spur ohne Preset das passende Instrument, erkannt am Spurnamen. Am besten vor dem Lernen, weil Low-Cut und S-Laute schon beim Lernen zählen. Am Klang ändert sich dadurch nichts.").onClick = [this]
+    {
+        int n = 0; juce::String g; for (auto& z : zeilen) if (z.p->genreId().isNotEmpty()) g = z.p->genreId();
+        for (auto& z : zeilen) if (! z.p->hatVorlage() && ! z.p->gesperrt()) if (auto* i = Vorlagen::erkenne (z.p->spurname())) { z.p->ladeVorlage (i->id, g); ++n; }
+        meldung = n == 0 ? U8 ("Keine Spur ohne Preset mit bekanntem Namen gefunden.") : juce::String (n) + (n == 1 ? " Preset geladen." : " Presets geladen. Bitte kurz durchsehen."); meldungZeit = 60; aktualisiere();
+    };
     knopf (lernen, "Alle lernen", "Danach den Song einmal abspielen oder exportieren. Alle Spuren messen gleichzeitig. Busse warten, bis die Einzelspuren angewendet sind.").onClick = [this]
     {
         bool l = false; for (auto& z : zeilen) l = l || z.p->lernt();
@@ -50,7 +56,7 @@ Uebersicht::Uebersicht (LevelProzessor& pr) : p (pr)
 }
 void Uebersicht::resized()
 {
-    lernen.setBounds (16, 14, 130, 34); anwenden.setBounds (154, 14, 140, 34); paare.setBounds (318, 14, 130, 34); kit.setBounds (456, 14, 130, 34);
+    namen.setBounds (16, 14, 170, 34); lernen.setBounds (194, 14, 130, 34); anwenden.setBounds (332, 14, 134, 34); paare.setBounds (486, 14, 124, 34); kit.setBounds (618, 14, 124, 34);
     rideAus.setBounds (getWidth() - 16 - 3 * 108, 14, 100, 34); stilleAus.setBounds (getWidth() - 16 - 2 * 108, 14, 100, 34); allesAus.setBounds (getWidth() - 16 - 108 + 8, 14, 100, 34);
     bericht.setBounds (getWidth() - 176, getHeight() - 44, 160, 32);
 }
@@ -87,7 +93,7 @@ void Uebersicht::zeilenMenue (const Verbund::Zeile& z)
     for (auto& i : Vorlagen::instrumente()) { if (g != i.gruppe) { if (g.isNotEmpty()) inst.addSubMenu (g, u); u = {}; g = i.gruppe; } u.addItem (nr++, U8 (i.name)); }
     inst.addSubMenu (g, u); m.addSubMenu ("Preset", inst);
     juce::PopupMenu gen; nr = 500; for (auto& x : Vorlagen::genres()) gen.addItem (nr++, U8 (x.name)); m.addSubMenu (U8 ("Genre für alle Spuren"), gen);
-    m.addItem (5, "Presets nach Spurnamen vorschlagen und laden"); m.addSeparator(); m.addItem (6, "Sperren", true, z.p->gesperrt());
+    m.addSeparator(); m.addItem (6, "Sperren", true, z.p->gesperrt());
     std::vector<LevelProzessor*> l (gewaehlt.begin(), gewaehlt.end());
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [l, erster = z.p] (int r)
     {
@@ -95,7 +101,6 @@ void Uebersicht::zeilenMenue (const Verbund::Zeile& z)
         if (r == 0 || ! lebt (erster)) return;
         if (r == 3) { std::vector<LevelProzessor*> k; for (auto* x : l) if (lebt (x)) k.push_back (x); Verbund::koppele (k, Verbund::freieGruppe()); return; }
         if (r >= 500) { const juce::String id = Vorlagen::genres()[(size_t) (r - 500)].id; for (auto* x : da) if (x->hatVorlage() && x->instrumentId().isNotEmpty()) x->ladeVorlage (x->instrumentId(), id); return; }
-        if (r == 5) { juce::String g2; for (auto* x : da) if (x->genreId().isNotEmpty()) g2 = x->genreId(); for (auto* x : da) if (! x->hatVorlage()) if (auto* i = Vorlagen::erkenne (x->spurname())) x->ladeVorlage (i->id, g2); return; }
         for (auto* x : l)
         {
             if (! lebt (x)) continue;

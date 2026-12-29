@@ -24,3 +24,18 @@ Windows 11, i7-1185G7, Focusrite USB ASIO, 44,1 kHz, Block 1024, ASIO-Guard Norm
 - Akkorde: eine MIDI-Spur speist ein Plugin, dieses verteilt über den gemeinsamen Speicher an alle anderen.
 - Startet das Lied mitten im Akkord, den Akkord aus den Noten bestimmen.
 - Noch nicht geprüft: Umsortieren der Inserts bei laufendem Projekt, Gruppen- und FX-Kanäle, Export, andere Blockgrößen und Abtastraten.
+
+# Level an echten Aufnahmen (29.12.2026)
+
+92 Spuren: „Immer noch, zu zweit“ (Stems, 361 s), Gesangs-Takes, Konzertmitschnitt mit Übersprechen.
+
+| Frage | Ergebnis |
+|---|---|
+| Leere Kanäle | kein Vorschlag mehr (früher +48 dB) |
+| Falsche Meldung „passt nicht“ | 0 Sekunden auf allen 92 Spuren |
+| Was in stummen Pausen lag | Gesang: höchstens −30 dB unter den lauten Stellen, im Spektrogramm geprüft: Rumpeln, keine Töne |
+| Ausklänge von Klavier und Gitarre | bleiben, nach der Korrektur der Rauschmessung |
+| Rechenzeit | 43 Stereospuren: 0,3 % eines Kerns, beim Lernen 9 % |
+| Gleichzeitiger Zugriff | Thread Sanitizer: 831 Eingriffe während 119.720 Blöcken, 0 Meldungen |
+
+Noch nicht geprüft: neues Fenster und Ride in Cubase selbst.

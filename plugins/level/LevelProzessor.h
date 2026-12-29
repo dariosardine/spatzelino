@@ -86,6 +86,7 @@ public:
     void nimmKurveWeg();                         // back to the fixed gain only
     Pegel::FahrtVorgaben vorgaben (double gain) const;
     std::shared_ptr<const Pegel::Fahrt> vorschau (double gain) const;   // what "Anwenden" would do
+    Pegel::Ergebnis nachher (const Pegel::Fahrt&, double gain) const;   // measured again with the curve in it
     int lernStand() const { return datenStand.load(); }
     std::atomic<float> fensterMass { 1 };        // size of the window, saved in the project
     double lautheitsUnterschied() const;         // dB, after minus before, for a fair comparison

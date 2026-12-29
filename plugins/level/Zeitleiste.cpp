@@ -291,7 +291,7 @@ void Zeitleiste::paint (juce::Graphics& g)
         juce::String t = teilName (b->teile[i].art); if (std::abs (b->teile[i].db) > 0.01) t << " " << db (b->teile[i].db, true) << " dB";
         if (x1 - x0 > 24) g.drawText (t, juce::Rectangle<float> (juce::jmax (x0, 0.0f) + 6, 1, juce::jmin (x1, (float) getWidth()) - juce::jmax (x0, 0.0f) - 8, 18), juce::Justification::centredLeft, true);
     }
-    if (b->teile.empty()) { g.setColour (C::muted); g.setFont (font (12.0f)); g.drawText (U8 ("Songteile: Rechtsklick"), 8, 1, 200, 18, juce::Justification::centredLeft); }
+    if (b->teile.empty()) { g.setColour (C::muted); g.setFont (font (12.0f)); g.drawText (U8 ("Songteile: Rechtsklick"), 8, 1, 200, 18, juce::Justification::centredLeft); g.drawText (U8 ("Grau: vorher   Grün: nachher   Violett: Ride   Blau: Atmer"), getWidth() - 420, 1, 412, 18, juce::Justification::centredRight); }
 
     // grid
     g.setFont (font (11.0f));
@@ -359,7 +359,7 @@ void Zeitleiste::paint (juce::Graphics& g)
             }
             g.setColour (C::accent.withAlpha (0.25f)); g.strokePath (r, juce::PathStrokeType (5.0f));
             g.setColour (vorlaeufig ? C::accent.withAlpha (0.7f) : C::accent); g.strokePath (r, juce::PathStrokeType (1.8f));
-            g.setColour (C::muted); g.setFont (font (11.0f)); g.drawText ("+13 dB", getWidth() - 50, (int) yRide (13) - 1, 46, 12, juce::Justification::centredRight); g.drawText (U8 ("−13 dB"), getWidth() - 50, (int) yRide (-13) - 13, 46, 12, juce::Justification::centredRight);
+            g.setColour (C::muted); g.setFont (font (11.0f)); g.drawText ("+13 dB", getWidth() - 50, (int) yRide (13) - 1, 46, 12, juce::Justification::centredRight);
         }
         const int z = zieht >= 0 ? zieht : ueber;
         if (z >= 0 && z < (int) fahrt->einheiten.size())

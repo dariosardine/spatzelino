@@ -21,7 +21,7 @@ private:
     juce::Rectangle<int> liste() const { return getLocalBounds().withTrimmedTop (92).withTrimmedBottom (54); }
 
     LevelProzessor& p;
-    juce::TextButton lernen, anwenden, paare, kit, rideAus, stilleAus, allesAus, bericht;
+    juce::TextButton namen, lernen, anwenden, paare, kit, rideAus, stilleAus, allesAus, bericht;
     std::vector<Verbund::Zeile> zeilen; std::set<LevelProzessor*> gewaehlt;
     int start = 0; juce::String meldung; int meldungZeit = 0;
 };

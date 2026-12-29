@@ -9,6 +9,28 @@ static void setze (LevelProzessor& p, const char* id, float w) { auto* q = p.wer
 int main (int n, char** v)
 {
     juce::ScopedJuceInitialiser_GUI init; juce::AudioFormatManager fm; fm.registerBasicFormats();
+    if (juce::String (v[1]) == "song")           // Labor song <genre> <stems...>: the whole project at once
+    {
+        juce::OwnedArray<LevelProzessor> l; std::vector<std::unique_ptr<juce::AudioFormatReader>> r; Kopf k; std::int64_t lang = 0;
+        for (int i = 3; i < n; ++i)
+        {
+            juce::File f (juce::File::getCurrentWorkingDirectory().getChildFile (v[i])); std::unique_ptr<juce::AudioFormatReader> x (fm.createReaderFor (f)); if (x == nullptr) continue;
+            auto* p = l.add (new LevelProzessor()); p->setPlayHead (&k); p->setProcessingPrecision (juce::AudioProcessor::singlePrecision); p->setRateAndBufferSizeDetails (x->sampleRate, 1024); p->prepareToPlay (x->sampleRate, 1024);
+            const auto nm = f.getFileNameWithoutExtension().fromFirstOccurrenceOf ("_", false, false).replaceCharacter ('_', ' ');
+            if (p->platzNummer() >= 0) { auto& q = Verzeichnis::kopf().plaetze[p->platzNummer()]; q.kanalName.schreibe (nm.toRawUTF8()); q.kanalIndex.store (i); q.kanalHash.store ((std::uint64_t) i + 90); }
+            if (auto* vo = Vorlagen::erkenne (nm)) p->ladeVorlage (vo->id, v[2]);
+            lang = std::max (lang, (std::int64_t) x->lengthInSamples); r.push_back (std::move (x));
+        }
+        for (auto& x : Verbund::paare()) printf ("Paar: %s + %s\n", x.a->spurname().toRawUTF8(), x.b->spurname().toRawUTF8());
+        juce::AudioBuffer<float> b (2, 1024); juce::MidiBuffer m;
+        const auto spiele = [&] { for (std::int64_t x = 0; x < lang; x += 1024) { k.pos = x; for (int i = 0; i < l.size(); ++i) { if (x / 1024 % 50 == 0) l[i]->lerner.pflegeSpeicher(); r[(size_t) i]->read (&b, 0, 1024, x, true, true); l[i]->processBlock (b, m); } } };
+        const auto t0 = juce::Time::getMillisecondCounterHiRes(); Verbund::lerneAlle(); spiele(); Verbund::beendeAlle(); const int a = Verbund::wendeAlleAn(); spiele();
+        printf ("%d angewendet, %.0f s\n%s\n", a, (juce::Time::getMillisecondCounterHiRes() - t0) / 1000, Verbund::bericht().toRawUTF8());
+        for (auto& x : Verbund::songteile (*l[0])) printf ("Teil ab %d:%02d  Art %d  Pegel %.2f\n", (int) x.ab / 60, (int) x.ab % 60, x.art, x.pegel);
+        for (auto* p : l) if (p->instrumentId().startsWith ("lead") || p->instrumentId() == "backing") { p->werte.getParameter ("musik")->setValueNotifyingHost (0.5f); p->rechneJetzt(); double lo = 9, hi = -9; for (auto& e : p->fahrt()->einheiten) { lo = std::min (lo, (double) e.musik); hi = std::max (hi, (double) e.musik); } printf ("Musik-Bezug %s: %.1f bis %+.1f dB\n", p->spurname().toRawUTF8(), lo, hi); }
+        juce::MemoryBlock z; size_t sum = 0; for (auto* p : l) { z.reset(); p->getStateInformation (z); sum += z.getSize(); } printf ("Projektdaten zusammen %.1f MB\n", (double) sum / 1e6);
+        return 0;
+    }
     if (juce::String (v[1]) == "kurve")
     {
         printf ("%-30s %-14s %6s %6s %5s | %5s %5s %5s %5s | %5s %5s | %4s %6s %6s | %4s %5s | %s\n", "Datei", "Preset", "gem.", "Gain", "Ziel", "hoch", "runt", "vor", "nach", "GRv", "GRn", "still", "Sek", "darin", "Atm", "fehlt", "Hinweis");
