@@ -168,9 +168,9 @@ namespace Dsp
     template <typename Tabelle> inline double readSincMit (const Tabelle& T, const double* buf, int mask, int writePos, double delay)
     {
         const double rp = (double) writePos - delay;
-        const double fl = std::floor (rp);
-        const int i0 = (int) fl;
-        const double frac = rp - fl;
+        int i0 = (int) rp;
+        if ((double) i0 > rp) --i0;               // floor without a library call
+        const double frac = rp - (double) i0;
         if (frac == 0.0) return buf[i0 & mask];   // whole samples: exact copy
         const double pos = frac * (double) Tabelle::phases;
         const int pi = juce::jmin (Tabelle::phases - 1, (int) pos);

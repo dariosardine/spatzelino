@@ -97,3 +97,42 @@ Unter Windows 243, lokal 240 eigene Prüfungen, 0 Fehler. In Cubase 15 mit fünf
 | Dasselbe mit einer Live-Aufnahme voller Übersprechen (6 Mischungen) | 10 von 98 als sicher gezeigt, 8 davon richtig, 2 bis 7,5 dB daneben, beide bei fehlenden Spuren |
 | Tempoverlauf | überall 128,0 BPM, wo er etwas zeigt; bei Gesang und Bandaufnahme meist leer |
 | Schnitte | auf 24 Einzelspuren des Songs höchstens 3 Meldungen je Spur, vorher bis 73 |
+
+## Spatzelino Stage: Umbau auf 64 Bit (29.12.2026)
+
+Alte Fassung: 10.11.2026 (32 Bit). Gemessen auf Linux und Windows, dazu in Cubase 15 mit einem eigenen Testprojekt.
+
+| Prüfung | Ergebnis |
+|---|---|
+| Eigene Tests | 920 von 920 |
+| Steinberg-Validator, pluginval Stufe 10 | ohne Fehler |
+| Neutral, 44,1 bis 768 kHz | Bit für Bit gleich, in 32 und 64 Bit |
+| Verzerrung und Rauschen, ganzer Weg | −251 dB (48 kHz), −246 dB (192 kHz), −235 dB (768 kHz) |
+| Faltung gegen unabhängige Rechnung | Abweichung unter −290 dB |
+| Neu gegen alt, gleiche Einstellungen | Pegel höchstens 0,006 dB anders |
+| Alte gespeicherte Zustände | 2.222 Werte, alle richtig |
+| 64 Spuren und 4 Hall-Returns, 8 Threads, ThreadSanitizer | keine Meldung |
+| Rechenlast Spur, 48 kHz (Prüfrechner) | neutral 1,26 % (alt 1,28), üblich 1,94 % (alt 1,91), alles an 5,4 % (alt 4,7) |
+| Kirchenhall, eingebaut | 1,8 % (alt 4,7); bei 384 kHz 12,5 % (alt 309) |
+| Nachhallzeit des neuen Raumklangs | höchstens 2,2 % neben dem Ziel (alt bis 223 % in den Höhen) |
+
+Ziel „höchstens 30 % mehr“ erreicht: im teuersten Fall 16 % mehr. Grund: Bewegte Reflexionen behalten jetzt ihre Höhen.
+
+### In Cubase 15 Pro
+
+| Prüfung | Ergebnis |
+|---|---|
+| Projekt mit alter Fassung gespeichert, mit neuer geöffnet | alle Positionen und Werte gleich |
+| Export alt gegen neu | Pegel +0,00003 dB, Unterschied −87,6 dB |
+| Zwei Exporte mit der neuen Fassung | Bit für Bit gleich |
+| Seite Verbund | liest Balance und Songkarte, „Alle Spuren“ setzt 3 Spuren, ein Schritt zurück |
+| Ziehen auf der Bühne und Rückgängig | geht |
+| Als Kanal-Panner | auf Stereospuren bietet Cubase nur seine eigenen Panner an |
+
+Dabei gefunden und behoben:
+
+- Auswahlfelder gingen in Cubase nicht auf. Cubase nimmt dem Plugin nach dem Klick den Tastaturfokus, JUCE schloss
+  das Menü darauf sofort. Behoben in `cmake/PatchJuce.cmake`, gilt für alle Plugins.
+- Das Fenster war für den Laptop zu hoch. Es passt sich jetzt beim ersten Öffnen an und merkt sich seine Größe.
+
+Nicht geprüft: Klang des neuen Halls nach Gehör, der fertige Song im Ganzen.

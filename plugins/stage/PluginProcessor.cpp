@@ -1746,6 +1746,7 @@ void SpatzelinoStageProcessor::processTrack (juce::AudioBuffer<double>& buffer)
         if (eg > 0.0 && numActive > 0)
         {
             double oL[3] {}, oR[3] {};
+            const auto& kurz = Dsp::sincKurz();
             const double frac = (double) i * invN;
             // the Doppler delay moves the reflections too; while Doppler is switched on or off
             // the reflections duck through zero and change their delay base at the midpoint
@@ -1767,7 +1768,7 @@ void SpatzelinoStageProcessor::processTrack (juce::AudioBuffer<double>& buffer)
                 {
                     const int t = activeTaps[a];
                     const double delay = tapDelayPrev[t] + (tapDelayNow[t] - tapDelayPrev[t]) * frac + erOffset;
-                    const double v = scharf ? Dsp::readSincMit (Dsp::sincKurz(), dl, dlMask, delayWrite, juce::jmax (8.0, delay)) : hermiteTaps ? readHermite (dl, dlMask, delayWrite, delay) : readLinear (dl, dlMask, delayWrite, delay);
+                    const double v = scharf ? Dsp::readSincMit (kurz, dl, dlMask, delayWrite, juce::jmax (8.0, delay)) : hermiteTaps ? readHermite (dl, dlMask, delayWrite, delay) : readLinear (dl, dlMask, delayWrite, delay);
                     const double gL = tapLPrev[t] + (tapLNow[t] - tapLPrev[t]) * frac;
                     const double gR = tapRPrev[t] + (tapRNow[t] - tapRPrev[t]) * frac;
                     oL[tapOrder[t]] += (double) (v * gL);
