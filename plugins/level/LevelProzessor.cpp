@@ -459,7 +459,7 @@ void LevelProzessor::rechneKurve()
     kurveAlt.store (false);
     if (inBenutzung == nullptr) { if (aktiveFahrt != nullptr) setzeFahrt (nullptr); return; }
     auto& g = *inBenutzung;
-    const double e = wert ("atmerEmpf") / 100; const bool l = wert ("stereo") < 0.5;
+    const double e = atmerSuche(); const bool l = wert ("stereo") < 0.5;
     if (! juce::exactlyEqual (e, g.empfindlichkeit) || l != g.lauterer) { g.analyse = Pegel::analysiere (*g.punkte, l, e); g.empfindlichkeit = e; g.lauterer = l; }
     auto f = std::make_shared<Pegel::Fahrt> (Pegel::berechne (g.analyse, mitMusik (vorgaben (g.gain), g.musik)));
     if (edits->gewollt) f->ride.clear();
@@ -467,11 +467,18 @@ void LevelProzessor::rechneKurve()
     setzeFahrt (f);
 }
 
+double LevelProzessor::atmerSuche() const
+{
+    // the scratch of a guitar string looks like a breath, so only voices and wind instruments are searched
+    if (auto* i = Vorlagen::instrument (vorlage.instrument)) if (const juce::String g = i->gruppe; g != "Gesang" && g != "Orchester" && vorlage.instrument != "unbekannt") return -1;
+    return wert ("atmerEmpf") / 100;
+}
+
 std::shared_ptr<const Pegel::Fahrt> LevelProzessor::vorschau (double gain) const
 {
     if (! hatGelernt()) return nullptr;
     const bool l = wert ("stereo") < 0.5;
-    auto f = std::make_shared<Pegel::Fahrt> (Pegel::berechne (Pegel::analysiere (lerner, l, wert ("atmerEmpf") / 100), mitMusik (vorgaben (gain), wert ("musik") > 0 ? andereSpuren() : std::vector<float>())));
+    auto f = std::make_shared<Pegel::Fahrt> (Pegel::berechne (Pegel::analysiere (lerner, l, atmerSuche()), mitMusik (vorgaben (gain), wert ("musik") > 0 ? andereSpuren() : std::vector<float>())));
     if (edits->gewollt) f->ride.clear();
     return f;
 }

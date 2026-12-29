@@ -168,7 +168,7 @@ void LevelBedienfeld::ordneAn()
     setze (spanne, 0, y1); setze (staerke, 1, y1); setze (weich, 2, y1); setze (dynamik, 3, y1); setze (zeitebene, 4, y1);
     setze (hoch, 0, y2); setze (runter, 1, y2); setze (schutz, 2, y2); setze (tempoHoch, 3, y2); setze (tempoRunter, 4, y2);
     setze (kSchwelle, 0, y3); setze (kRatio, 1, y3); setze (kKnie, 2, y3);
-    stille.b.setBounds (gx + 4, 364, 150, 28);
+    stille.b.setBounds (gx + 4, 364, 170, 28);
     setze (stilleDb, 0, y1); setze (pauseSchwelle, 1, y1); setze (pauseKurz, 2, y1); setze (abstand, 3, y1);
     setze (schliessen, 0, y2); setze (oeffnen, 1, y2); setze (vorlauf, 2, y2); setze (nachlauf, 3, y2);
     setze (atmer, 0, y3); setze (atmerEmpf, 1, y3);
@@ -343,6 +343,8 @@ void LevelBedienfeld::aktualisiere()
     for (auto* r : { &stilleDb, &pauseSchwelle, &pauseKurz, &abstand, &schliessen, &oeffnen, &vorlauf, &nachlauf }) matt (*r, stilleAn);
     for (int i = 0; i < 5; ++i) reiter[i].setToggleState (tab == i, juce::dontSendNotification);
     alleSpuren.setToggleState (alle, juce::dontSendNotification);
+    ride.b.setButtonText (rideAn ? "Ride an" : "Ride aus"); stille.b.setButtonText (stilleAn ? "Stille in Pausen an" : "Stille in Pausen aus");
+    matt (atmer, p.atmerSuche() >= 0);
     gewollt.setToggleState (p.bearbeitung()->gewollt, juce::dontSendNotification);
     hoerDiff.setToggleState (p.hoeren == LevelProzessor::differenz, juce::dontSendNotification); hoerVorher.setToggleState (p.hoeren == LevelProzessor::vorherGleichLaut, juce::dontSendNotification);
     hoerDiff.setEnabled (blindRunde == 0); hoerVorher.setEnabled (blindRunde == 0); if (blindRunde > 0) hoerVorher.setToggleState (false, juce::dontSendNotification);
@@ -429,7 +431,7 @@ void LevelBedienfeld::zeichne (juce::Graphics& g)
         {
             g.setColour (C::line); g.fillRect (gx, 606, kRechts.getWidth() - 28, 1); g.setColour (C::muted); g.setFont (font (12.0f, 1)); g.drawText ("ATMER", gx, 612, 200, 16, juce::Justification::centredLeft);
             g.setFont (font (13.0f)); const auto* k = leiste.kurve();
-            if (k != nullptr) { double s = 0; for (auto& r : k->stumm) s += r.sek(); g.drawText (juce::String ((int) k->stumm.size()) + U8 (" Pausen, zusammen ") + Zeitleiste::zeit (s) + " min", gx + 166, 368, 290, 20, juce::Justification::centredLeft); }
+            if (k != nullptr) { double s = 0; for (auto& r : k->stumm) s += r.sek(); g.drawText (juce::String ((int) k->stumm.size()) + U8 (" Pausen, zusammen ") + Zeitleiste::zeit (s) + " min", gx + 186, 368, 270, 20, juce::Justification::centredLeft); }
             g.drawFittedText (U8 ("Atmer direkt vor einem Einsatz gelten als Gesang: Sie werden nie stumm, nur auf Wunsch leiser."), gx + 200, 642, 256, 60, juce::Justification::centredLeft, 3, 1.0f);
         }
         if (tab == 2) { g.setFont (font (12.5f)); g.drawText ("Messwert", gx + 4, 366, 80, 26, juce::Justification::centredLeft); g.drawText ("Messart", gx + 4, 398, 80, 26, juce::Justification::centredLeft); g.drawText ("Stereo", gx + 4, 430, 80, 26, juce::Justification::centredLeft); }

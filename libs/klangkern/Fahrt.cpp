@@ -113,7 +113,7 @@ Analyse analysiere (const Lerner& l, bool lauterer, double empf)
             b[i] = a.art[i] != artUngelernt && a.ton[i] < 0.62f + 0.2f * (float) empf && a.oben[i] > mindestens && a.oben[i] < hoechstens && hoch[i] < a.oben[i] - 1.2f;
         fuelle (b, 4);
         const int kurz = (int) std::lround (25 - 15 * empf);
-        for (auto& r : laeufe (b))
+        if (empf >= 0) for (auto& r : laeufe (b))
         {
             if (r.bis - r.von < kurz || r.bis - r.von > 180) continue;
             // voiced sound within 0.7 s behind it?

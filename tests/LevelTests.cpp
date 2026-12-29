@@ -206,6 +206,7 @@ static void bedienung()
 #include "LevelExtras.inc"
 #include <thread>
 #include "LevelDruck.inc"
+#include "LevelFenster.inc"
 
 static void leistung()
 {
@@ -256,7 +257,7 @@ int main (int n, char** v)
 {
     juce::ScopedJuceInitialiser_GUI init;
     if (n == 3 && juce::String (v[1]) == "druck") { druck (juce::String (v[2]).getIntValue()); return fehler; }
-    bitgenau<float> ("32 Bit"); bitgenau<double> ("64 Bit"); messung(); musik(); check(); bedienung(); kurve(); bassUndTon(); vorlagen(); verbund(); extras(); druck (4); kaputt(); leistung();
+    bitgenau<float> ("32 Bit"); bitgenau<double> ("64 Bit"); messung(); musik(); check(); bedienung(); kurve(); bassUndTon(); vorlagen(); verbund(); extras(); druck (4); kaputt(); fenster(); leistung();
     if (n > 1) echt (juce::String::fromUTF8 (v[1]));
     if (n > 2) bilder (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String::fromUTF8 (v[2])));
     std::cout << geprueft << " Pruefungen, " << fehler << " Fehler" << std::endl;

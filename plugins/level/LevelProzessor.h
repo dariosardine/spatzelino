@@ -85,6 +85,7 @@ public:
     void rechneJetzt() { rechneKurve(); }
     void nimmKurveWeg();                         // back to the fixed gain only
     Pegel::FahrtVorgaben vorgaben (double gain) const;
+    double atmerSuche() const;                   // sensitivity, negative = nobody breathes here
     std::shared_ptr<const Pegel::Fahrt> vorschau (double gain) const;   // what "Anwenden" would do
     Pegel::Ergebnis nachher (const Pegel::Fahrt&, double gain) const;   // measured again with the curve in it
     int lernStand() const { return datenStand.load(); }
@@ -113,7 +114,7 @@ public:
 
     // presets
     void ladeVorlage (const juce::String& instrument, const juce::String& genre, const juce::String& eigenerName = {}, const Vorlagen::Werte* eigeneWerte = nullptr);
-    void vergissVorlage() { vorlage = {}; }     // back to manual, all values stay
+    void vergissVorlage() { vorlage = {}; kurveAlt.store (true); }     // back to manual, all values stay
     bool hatVorlage() const { return ! vorlage.werte.empty(); }
     juce::String vorlagenName() const;           // with "angepasst" if something was changed
     juce::String instrumentId() const { return vorlage.instrument; }
