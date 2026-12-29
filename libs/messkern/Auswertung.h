@@ -11,6 +11,16 @@ std::string tonartName (const Tonart&), notenName (double hz, double a, double* 
 struct Tempo { double bpm = 0, sicher = 0, zweites = 0; };
 Tempo tempo (const std::vector<Anschlag>&, double von, double bis);
 
+struct Grenze { double hz = 0; bool steil = false; };                                                 // highest frequency with content, steil = cut off like by a filter
+Grenze grenzfrequenz (const std::array<double, spalten>& leistung, double rate);
+struct Inhalt
+{
+    double anteil[5] { nichts, nichts, nichts, nichts, nichts };                                      // bass, mids, treble, below 20 Hz, above 20 kHz: dB of the whole energy
+    Grenze grenze; double hochgerechnetVon = 0; int kbit = 0;                                         // suspected: old sample rate, bit rate of a lossy file (0 = no suspicion)
+    double stillAnfang = 0, stillEnde = 0; std::vector<std::pair<double, double>> pausen;             // s; place and length
+};
+Inhalt inhalt (const std::vector<Zelle>&, const std::vector<Welle>&, const std::array<double, spalten>& leistung, double rate);
+
 struct Dienst { const char* name; double ziel, spitze; bool lauter; const char* stand; };
 const std::vector<Dienst>& dienste();
 struct Wiedergabe { double aenderung, lufs, spitze; bool begrenzt; };

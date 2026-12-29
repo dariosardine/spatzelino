@@ -235,7 +235,7 @@ void Messwerk::verarbeite (const Stueck& st)
             const int mitte = b * proBand + proBand / 2; if (mitte < t.von || mitte >= t.bisSp) continue;
             const double a = spalteHz (b * proBand - 0.5), e = spalteHz ((b + 1) * proBand - 0.5);
             const double l = fuerKarte.energie (t, t.pl, a, e), r = fuerKarte.energie (t, t.pr, a, e), xx = fuerKarte.energie (t, t.px, a, e);
-            kb[b] += l + r; ks[b] += 0.5 * (l + r) - xx; kGew[b] += 1;                              // side = (L-R)/2, both channels: energy (l+r-2x)/2
+            kb[b] += l + r; kl[b] += l; ks[b] += 0.5 * (l + r) - xx; kGew[b] += 1;                              // side = (L-R)/2, both channels: energy (l+r-2x)/2
             const int p = std::clamp ((b - 12) / 9, 0, 7); kp[p][0] += l; kp[p][1] += r; kp[p][2] += xx;
         }
         if (&t == &fuerKarte.teile.back())             // attacks: how much louder did the columns get?
@@ -306,13 +306,13 @@ void Messwerk::zelleFertig()
             if ((std::int64_t) song.size() <= zelleNr) song.resize ((size_t) zelleNr + 1);
             auto& z = song[(size_t) zelleNr]; const Zelle davor = zelleNr > 0 ? song[(size_t) zelleNr - 1] : Zelle();
             static_cast<Kurz&> (z) = akt; z.hz = (float) ton.hz; z.sicher = (float) ton.sicher; z.bpm = (float) bpm;
-            for (int b = 0; b < baender; ++b) { if (kGew[b] > 0) { z.band[b] = dbBand (dbE (kb[b] / kGew[b])); z.seite[b] = dbBand (dbE (ks[b] / kGew[b])); } else { z.band[b] = davor.band[b]; z.seite[b] = davor.seite[b]; } }
+            for (int b = 0; b < baender; ++b) { if (kGew[b] > 0) { z.band[b] = dbBand (dbE (kb[b] / kGew[b])); z.seite[b] = dbBand (dbE (ks[b] / kGew[b])); z.links[b] = dbBand (dbE (kl[b] / kGew[b])); } else { z.band[b] = davor.band[b]; z.seite[b] = davor.seite[b]; z.links[b] = davor.links[b]; } }
             for (int p = 0; p < 8; ++p) { const double q = std::sqrt (kp[p][0] * kp[p][1]); z.phase[p] = (std::int8_t) (q > 1e-12 ? std::lround (100 * std::clamp (kp[p][2] / q, -1.0, 1.0)) : 100); }
             double gr = 1e-9; for (double q : chromaSumme) gr = std::max (gr, q);
             for (int k = 0; k < 12; ++k) z.chroma[k] = (std::uint8_t) std::lround (255 * chromaSumme[k] / gr);
         }
     }
-    for (int b = 0; b < baender; ++b) kb[b] = ks[b] = kGew[b] = 0;
+    for (int b = 0; b < baender; ++b) kb[b] = ks[b] = kl[b] = kGew[b] = 0;
     for (auto& p : kp) p[0] = p[1] = p[2] = 0;
     for (auto& q : chromaSumme) q = 0;
     akt = {}; sk = sq[0] = sq[1] = slr = 0; gezaehlt = 0;

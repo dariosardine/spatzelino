@@ -12,6 +12,7 @@ const std::vector<Seiten::Seite>& Seiten::alle()
         { "Referenz", { { "referenz", 0, 0, 6.5f, 6.5f }, { "richtung", 6.5f, 0, 5.5f, 6.5f }, { "spektrum", 0, 6.5f, 7, 5.5f }, { "staende", 7, 6.5f, 5, 5.5f } } },
         { "Spuren", { { "spuren", 0, 0, 7.5f, 6.5f }, { "balance", 7.5f, 0, 4.5f, 6.5f }, { "verdeckt", 0, 6.5f, 6, 5.5f }, { "kette", 6, 6.5f, 6, 5.5f } } },
         { "Ton und Takt", { { "stimm", 0, 0, 3.5f, 5.5f }, { "tonart", 3.5f, 0, 4.5f, 5.5f }, { "klang", 8, 0, 4, 5.5f }, { "schlaege", 0, 5.5f, 4.5f, 6.5f }, { "timing", 4.5f, 5.5f, 7.5f, 3.25f }, { "stimmung", 4.5f, 8.75f, 7.5f, 3.25f } } },
+        { "Analyse", { { "analyse", 0, 0, 7, 12 }, { "spektrogramm", 7, 0, 5, 7 }, { "verlauf", 7, 7, 5, 5 } } },
         { "Prüfen", { { "pruefung", 0, 0, 5, 7.5f }, { "datei", 5, 0, 7, 7.5f }, { "fehler", 0, 7.5f, 5, 4.5f }, { "technik", 5, 7.5f, 7, 4.5f } } },
         { "Eigene", {} } };
     return s;

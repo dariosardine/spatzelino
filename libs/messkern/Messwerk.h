@@ -10,7 +10,7 @@
 // export: on the audio thread). Everything is guarded by one mutex; the live audio thread never sees it.
 namespace Mess
 {
-constexpr int spalten = 576;                           // log columns: 48 per octave, 10 Hz .. 41 kHz, A4 lies exactly on one
+constexpr int spalten = 672;                           // log columns: 48 per octave, 10 Hz .. 164 kHz, A4 lies exactly on one
 constexpr int proBand = 6, baender = spalten / proBand;// song map: 1/8 octave
 constexpr int terzen = 34;                             // third octaves 16 Hz .. 31.5 kHz (IEC 61260, base 10)
 inline double spalteHz (double c) noexcept { return 440.0 * std::pow (2.0, (c - 262) / 48.0); }
@@ -37,6 +37,7 @@ struct Zelle : Kurz                                    // 100 ms of the song map
     std::int8_t phase[8] {};                           // correlation of eight ranges, -100 .. 100
     std::uint8_t band[baender] {};                     // energy of both channels, 0.5 dB steps: v / 2 - 127.5, 0 = nothing
     std::uint8_t seite[baender] {};                    // energy of the side signal, the same way
+    std::uint8_t links[baender] {};                    // energy of the left channel, the same way
     std::uint8_t chroma[12] {};
     float bpm = 0;
 };
@@ -53,8 +54,8 @@ struct Werte                                           // numbers of a section o
     double sekunden = 0, aktiv = 0;
     double i = nichts, lra = 0, mMax = nichts, sMax = nichts, lraTief = nichts, lraHoch = nichts;
     double tp[2] { nichts, nichts }, sp[2] { nichts, nichts }, rms[2] { nichts, nichts }, rmsLaut = nichts;
-    double plr = 0, dr = 0, crest = 0, psrMin = 0, korrelation = 1, balance = 0, monoVerlust = 0, breite = 0;
-    std::int64_t clips = 0; double tpBei = -1, mMaxBei = -1, sMaxBei = -1;
+    double plr = 0, dr = 0, crest = 0, drK[2] { 0, 0 }, rmsBeide = nichts, psrMin = 0, korrelation = 1, balance = 0, monoVerlust = 0, breite = 0;
+    std::int64_t clips = 0; double tpBei = -1, spBei = -1, mMaxBei = -1, sMaxBei = -1;
     double spitze() const { return std::max (tp[0], tp[1]); }
 };
 
@@ -135,7 +136,7 @@ private:
     int wGez = 0, wSoll = 480; std::int64_t wNr = -1; float wMin = 0, wMax = 0; double wE[3] {};
     float alt[2][3] {}; int clipLauf[2] {}, nullLauf = 0; double umgebung = 0; std::int64_t knackSperre = 0;
     Spektrum fuerKarte, fuerBild; bool gleicheAufloesung = true;
-    double kb[baender] {}, ks[baender] {}, kp[8][3] {}; double kGew[baender] {}, kgP[8] {}, chromaSumme[12] {};
+    double kb[baender] {}, ks[baender] {}, kl[baender] {}, kp[8][3] {}; double kGew[baender] {}, kgP[8] {}, chromaSumme[12] {};
     std::vector<double> flussAlt; std::array<double, 64> flussReihe {}; int flussPos = 0; std::int64_t letzterAnschlag = -1000000;
     std::vector<float> puffer; 
     std::array<double, 30> tpReihe {}; int tpReihePos = 0;

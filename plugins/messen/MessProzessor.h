@@ -78,10 +78,13 @@ public:
     std::atomic<int> laedt { 0 }, fortschritt { 0 }; juce::String letzteMeldung; int refStand = 0;
 
     // a file checked from start to end, faster than real time
-    struct Datei { bool da = false; juce::String name, format; Mess::Werte w; std::vector<Mess::Zelle> song; std::vector<Mess::Welle> wellen; std::vector<Mess::Ereignis> ereignisse; double rate = 0, sekunden = 0, stillAnfang = 0, stillEnde = 0, gleich = 0; int bits = 0, kanaele = 0; Mess::Klangbild bild; std::array<double, 12> chroma {}; Mess::Tempo tempo; struct Ogg { int kbit; double spitze, lufs; }; std::vector<Ogg> ogg; };
+    struct Datei { bool da = false; juce::String name, format; Mess::Werte w; std::vector<Mess::Zelle> song; std::vector<Mess::Welle> wellen; std::vector<Mess::Ereignis> ereignisse; double rate = 0, sekunden = 0, stillAnfang = 0, stillEnde = 0, gleich = 0; int bits = 0, kanaele = 0; Mess::Klangbild bild; std::array<double, 12> chroma {}; Mess::Tempo tempo;
+        juce::String pfad, codec, dekodiert, tagGain; bool verlustfrei = false, tagDa = false; double tagDb = 0, gleichK[2] {}; juce::int64 bytes = 0, samples = 0; int bitsBenutzt = 0; Mess::Inhalt inhalt; std::vector<juce::uint8> fein[2]; static constexpr int feinN = 900; struct Ogg { int kbit; double spitze, lufs; }; std::vector<Ogg> ogg; };
     std::shared_ptr<const Datei> datei; void pruefeDatei (const juce::File&);
     static bool analysiere (const juce::File&, Datei&, bool mitOgg, std::shared_ptr<juce::AudioBuffer<float>>* ton = nullptr, std::vector<Mess::Anschlag>* schlaege = nullptr);
 
+    struct Eintrag { juce::String name, wert, hilfe; int farbe = 0; static juce::String u (const char* t) { return juce::String::fromUTF8 (t); } static juce::String u (const juce::String& t) { return t; } template <class N> Eintrag (const N& n, juce::String w, const char* h, int f) : name (u (n)), wert (std::move (w)), hilfe (u (h)), farbe (f) {} }; struct Gruppe { juce::String titel, warnung; std::vector<Eintrag> l; };       // farbe: 0 normal, 1 good, 2 look, 3 problem
+    std::vector<Gruppe> analyseSong(); static std::vector<Gruppe> analyseDatei (const Datei&, double tpGrenze);
     struct Stand { juce::String name; juce::int64 zeit = 0; Mess::Werte w; Mess::Klangbild bild; };          // saved versions of the mix
     std::vector<Stand> staende; void merkeStand (const juce::String& name);
     struct Standbild { juce::String name; std::array<float, Mess::spalten> db; bool sichtbar = true; };

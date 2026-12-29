@@ -35,7 +35,7 @@ target_sources(spatzelino_basis INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/klangkern/Fahrt.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/oberflaeche/Look.cpp)
 set(SPATZELINO_MESSEN)
-foreach(q libs/messkern/Rechnen libs/messkern/Messwerk libs/messkern/Auswertung plugins/messen/MessProzessor plugins/messen/MessFenster plugins/messen/Anzeigen plugins/messen/AnzeigenMehr plugins/messen/Bericht)
+foreach(q libs/messkern/Rechnen libs/messkern/Messwerk libs/messkern/Auswertung plugins/messen/MessProzessor plugins/messen/MessFenster plugins/messen/Anzeigen plugins/messen/AnzeigenMehr plugins/messen/Bericht plugins/messen/Analyse)
     list(APPEND SPATZELINO_MESSEN ${CMAKE_CURRENT_SOURCE_DIR}/${q}.cpp)
 endforeach()
 target_link_libraries(spatzelino_basis INTERFACE SpatzelinoResources juce::juce_audio_utils juce::juce_dsp)

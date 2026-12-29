@@ -241,6 +241,44 @@ struct Klang : Anzeige
         auto u = r.removeFromBottom (15); const float bw = r.getWidth() / 10; for (int d = 0; d >= -120; d -= 20) { const float y = r.getY() + r.getHeight() * (float) -d / 130; g.setColour (C::line.withAlpha (0.5f)); g.fillRect (r.getX(), y, r.getWidth(), 1.0f); text (g, db (d, 0), R (r.getX(), y, 40, 12), 9.5f, C::muted); } for (int i = 0; i < 10; ++i) { const float h = da ? r.getHeight() * juce::jlimit (0.0f, 1.0f, 1 + (float) k.stufe[(size_t) i] / 130) : 0; g.setColour (i == 0 ? C::value : i % 2 == 1 ? C::accent : C::amber); g.fillRoundedRectangle (r.getX() + bw * (float) i + bw * 0.25f, r.getBottom() - h, bw * 0.5f, h, 3); text (g, i == 0 ? "Grundton" : juce::String (i + 1) + ".", R (r.getX() + bw * (float) i, u.getY() + 1, bw, 13), 10.5f, C::muted, 0, juce::Justification::centred); }
     }
 };
+struct Audioanalyse : Rollbar, juce::FileDragAndDropTarget
+{
+    std::unique_ptr<juce::FileChooser> wahl_; std::vector<MessProzessor::Gruppe> l; int stand = -1, was = -1, rs = -1, offen = -1; std::vector<std::pair<R, int>> felder; juce::String name;
+    Audioanalyse (MessProzessor& pr, Blick& bl) : Rollbar (pr, bl, "Alle Werte", "Alle Werte auf einen Blick, für den laufenden Song oder für eine fertige Datei.\nZieh eine Datei hier hinein oder nimm „Datei wählen“. Ein Klick auf einen Wert erklärt ihn.")
+    {
+        wahl ("anaWas", { "Song", "Datei" }, "Was gezeigt wird"); knopf (U8 ("Datei wählen"), "WAV, FLAC, AIFF, MP3, OGG, M4A oder WMA", [this] { waehle(); });
+    }
+    void waehle() { wahl_ = std::make_unique<juce::FileChooser> ("Datei", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.wav;*.flac;*.aif;*.aiff;*.mp3;*.ogg;*.m4a;*.wma"); juce::Component::SafePointer<Audioanalyse> ich (this); wahl_->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [ich] (const juce::FileChooser& c) { if (ich != nullptr && c.getResult().existsAsFile()) ich->nimm (c.getResult()); }); }
+    void nimm (const juce::File& f) { p.setze ("anaWas", 1); p.setze ("sgWas", 2); knoepfe[0]->setButtonText ("Datei"); legeKnoepfe(); p.pruefeDatei (f); neu(); }
+    bool isInterestedInFileDrag (const juce::StringArray&) override { return true; } void filesDropped (const juce::StringArray& f, int, int) override { if (! f.isEmpty()) nimm (juce::File (f[0])); }
+    void rechne()
+    {
+        const int w = (int) z ("anaWas", 0); if (w == was && rs == p.refStand && (w == 1 || stand == b.nummer)) return; was = w; rs = p.refStand; stand = b.nummer; name = {}; l.clear();
+        if (w == 0) l = p.analyseSong(); else if (auto d = p.datei) { l = MessProzessor::analyseDatei (*d, p.tpGrenze()); name = d->name; }
+    }
+    float lege (float breite, G* g, R r)
+    {
+        const int sp = juce::jlimit (2, 6, (int) (breite / 150)); const float w = breite / (float) sp; float y = 0; int nr = 0; felder.clear(); if (name.isNotEmpty()) { if (g != nullptr) text (*g, name, R (r.getX(), r.getY(), breite, 24), 16, C::text, 1); y += 28; }
+        for (auto& q : l)
+        {
+            if (g != nullptr) { text (*g, q.titel, R (r.getX(), r.getY() + y, breite, 20), 12, C::accent, 1); g->setColour (C::line); g->fillRect (r.getX(), r.getY() + y + 21, breite, 1.0f); } y += 27;
+            if (q.warnung.isNotEmpty()) { if (g != nullptr) { const R f (r.getX(), r.getY() + y, breite, 26); g->setColour (C::amber.withAlpha (0.14f)); g->fillRoundedRectangle (f, 6); text (*g, q.warnung, f.reduced (10, 0), 12.5f, C::amber, 1); } y += 32; }
+            int s = 0; juce::String hilfe;
+            const auto zeileFertig = [&] { y += 40; if (hilfe.isNotEmpty()) { if (g != nullptr) { const R f (r.getX(), r.getY() + y, breite, 36); g->setColour (C::cardHi); g->fillRoundedRectangle (f, 6); text (*g, hilfe, f.reduced (10, 2), 12, C::text); } y += 42; } hilfe = {}; s = 0; };
+            for (auto& e : q.l)
+            {
+                const float lang = (float) e.wert.length() * 7.6f; const int br = juce::jlimit (1, sp, (int) std::ceil (lang / w)); if (s + br > sp || (s > 0 && e.name.startsWith ("Rechts: Spitze"))) zeileFertig(); const R f (w * (float) s, y, w * (float) br - 6, 38); felder.push_back ({ f, nr });
+                if (g != nullptr) { const juce::Colour fa[] = { C::text, C::value, C::amber, C::warn }; auto h = f.translated (r.getX(), r.getY()); text (*g, e.name, h.removeFromTop (16), 11, nr == offen ? C::accent : C::muted); text (*g, e.wert, h, 14, fa[juce::jlimit (0, 3, e.farbe)], 1); }
+                if (nr == offen) hilfe = e.hilfe; s += br; ++nr;
+            }
+            zeileFertig(); y += 8;
+        }
+        return y;
+    }
+    float hoehe (float breite) override { rechne(); return l.empty() ? 80.0f : lege (breite, nullptr, {}); }
+    void zeile (G& g, R r) override { if (p.laedt.load() > 0 && was == 1) { leer (g, r, "Wird gemessen ..."); return; } if (l.empty()) { leer (g, r, p.letzteMeldung.isNotEmpty() ? p.letzteMeldung : U8 ("Zieh eine Datei hier hinein.")); return; } lege (r.getWidth(), &g, r); }
+    void klick (juce::Point<float> q, bool) override { for (auto& [f, n] : felder) if (f.contains (q)) { offen = offen == n ? -1 : n; passe(); in.repaint(); return; } }
+};
 struct DateiPruefung : Rollbar, juce::FileDragAndDropTarget
 {
     std::unique_ptr<juce::FileChooser> wahl_; DateiPruefung (MessProzessor& pr, Blick& bl) : Rollbar (pr, bl, "Datei prüfen", "") { titel = U8 ("Datei prüfen"); setTooltip (U8 ("Zieh deinen fertigen Export hier hinein. Er wird von Anfang bis Ende gemessen, viel schneller als beim Abspielen.\nDazu die Probe aufs Exempel: Die Datei wird wirklich in Ogg Vorbis verwandelt, wie Spotify es nutzt, und danach noch einmal gemessen.")); knopf (U8 ("Datei wählen"), "WAV, FLAC, AIFF, MP3 oder OGG", [this] { wahl_ = std::make_unique<juce::FileChooser> ("Datei", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.wav;*.flac;*.aif;*.aiff;*.mp3;*.ogg;*.m4a;*.wma"); juce::Component::SafePointer<DateiPruefung> ich (this); wahl_->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [ich] (const juce::FileChooser& c) { if (ich != nullptr && c.getResult().existsAsFile()) ich->p.pruefeDatei (c.getResult()); }); }); }
@@ -259,6 +297,6 @@ struct DateiPruefung : Rollbar, juce::FileDragAndDropTarget
 }
 void anzeigenTeil2 (std::vector<AnzeigenArt>& l)
 {
-    l.insert (l.end(), { { "pruefung", "Mix-Check", "Prüfen", mache<Pruefung> }, { "fehler", "Fehlerliste", "Prüfen", mache<Fehlerliste> }, { "technik", "Technik", "Prüfen", mache<Technik> }, { "datei", "Datei prüfen", "Prüfen", mache<DateiPruefung> }, { "staende", "Mixstände", "Prüfen", mache<Staende> }, { "stimm", "Stimmgerät", "Ton und Takt", mache<Stimmgeraet> }, { "tonart", "Tonart und Tempo", "Ton und Takt", mache<Tonart_> }, { "schlaege", "Kick, 808 und Einzelschläge", "Ton und Takt", mache<Schlaege> }, { "timing", "Timing", "Ton und Takt", mache<Timing> }, { "stimmung", "Stimmung und Schnitte", "Ton und Takt", mache<Stimmung> },
+    l.insert (l.end(), { { "pruefung", "Mix-Check", "Prüfen", mache<Pruefung> }, { "fehler", "Fehlerliste", "Prüfen", mache<Fehlerliste> }, { "technik", "Technik", "Prüfen", mache<Technik> }, { "datei", "Datei prüfen", "Prüfen", mache<DateiPruefung> }, { "analyse", "Alle Werte", "Prüfen", mache<Audioanalyse> }, { "staende", "Mixstände", "Prüfen", mache<Staende> }, { "stimm", "Stimmgerät", "Ton und Takt", mache<Stimmgeraet> }, { "tonart", "Tonart und Tempo", "Ton und Takt", mache<Tonart_> }, { "schlaege", "Kick, 808 und Einzelschläge", "Ton und Takt", mache<Schlaege> }, { "timing", "Timing", "Ton und Takt", mache<Timing> }, { "stimmung", "Stimmung und Schnitte", "Ton und Takt", mache<Stimmung> },
         { "referenz", "Referenzen", "Vergleich", mache<Referenzen> }, { "richtung", "Unterschied zur Referenz", "Vergleich", mache<Richtung> }, { "kette", "Vorher und nachher", "Vergleich", mache<Kette> }, { "klang", "Testton und Obertöne", "Vergleich", mache<Klang> }, { "spuren", "Alle Spuren im Spektrum", "Spuren", mache<Spuren> }, { "verdeckt", "Verdeckung", "Spuren", mache<Verdeckt> }, { "balance", "Balance der Spuren", "Spuren", mache<Balance_> } });
 }

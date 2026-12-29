@@ -266,27 +266,52 @@ struct Terzen : Anzeige
 
 struct Spektrogramm : Anzeige
 {
-    juce::Image bild; int nr = -1, x = 0; juce::uint32 letzte = 0;
-    Spektrogramm (MessProzessor& pr, Blick& bl) : Anzeige (pr, bl, "Spektrogramm", "Frequenzen über die Zeit: hell ist laut.\nLäuft: die letzten Sekunden. Song: der ganze Song auf einen Blick.") { wahl ("sgWas", { U8 ("Läuft"), "Song" }, "Laufend oder der ganze Song"); wahl ("sgTiefe", { "60 dB", "80 dB", "100 dB" }, "Wie leise Töne noch sichtbar sind", 1); }
+    juce::Image bild; int nr = -1, x = 0; juce::uint32 letzte = 0; std::shared_ptr<const MessProzessor::Datei> datei; const juce::StringArray quellen { U8 ("Läuft"), "Song", "Datei" };
+    Spektrogramm (MessProzessor& pr, Blick& bl) : Anzeige (pr, bl, "Spektrogramm", "Frequenzen über die Zeit: hell ist laut, die Skala rechts zeigt dBFS.\nLäuft: die letzten Sekunden. Song: alles, was schon gespielt wurde. Datei: die zuletzt geprüfte Datei.\nIst oben alles schwarz, endet dort der Inhalt der Aufnahme.") { wahl ("sgWas", quellen, "Was gezeigt wird"); wahl ("sgKanal", { "L+R", "L", "R" }, "Beide Kanäle oder nur einer"); wahl ("sgTiefe", { "60 dB", "80 dB", "100 dB", "120 dB" }, "Wie leise Töne noch sichtbar sind", 3); }
     void legeAus (juce::Rectangle<int>) override { legeKnoepfe(); bild = {}; nr = -1; }
+    void neu() override { const auto t = quellen[juce::jlimit (0, 2, (int) z ("sgWas", 0))]; if (knoepfe[0]->getButtonText() != t) { knoepfe[0]->setButtonText (t); legeKnoepfe(); bild = {}; nr = -1; } repaint(); }
     void male (G& g, R r) override
     {
-        r = r.withTrimmedLeft (30).withTrimmedBottom (z ("sgWas", 0) > 0.5 ? 14.0f : 0.0f); const int w = juce::jmax (8, (int) r.getWidth()), h = juce::jmax (8, (int) r.getHeight()); const float ti = 60 + 20 * (float) z ("sgTiefe", 1); const bool song = z ("sgWas", 0) > 0.5;
-        const auto zeile = [h] (int y) { return hzSpalte (20 * std::pow (1000.0, 1 - (y + 0.5) / h)); };
-        if (song)
+        const int was = (int) z ("sgWas", 0), kan = (int) z ("sgKanal", 0); const auto d0 = p.datei; const bool ganz = was > 0; const float ti = 60 + 20 * (float) z ("sgTiefe", 3), un = ganz ? 14.0f : 0.0f;
+        auto sk = r.removeFromRight (40).withTrimmedBottom (un).reduced (0, 4); r = r.withTrimmedLeft (30).withTrimmedBottom (un); const int w = juce::jmax (8, (int) r.getWidth()), h = juce::jmax (8, (int) r.getHeight());
+        const double rate = was == 2 && d0 != nullptr ? d0->rate : b.rate, ob = rate > 50000 ? juce::jmin (rate / 2, 96000.0) : juce::jmin (rate / 2, 24000.0), sp = std::log (ob / 20); const auto spalte = [&] (double y, int hh) { return hzSpalte (20 * std::exp (sp * (1 - y / hh))); };
+        const auto farbe = [ti] (double e) { return hitze (((float) dbE (e) + ti) / ti); }; const auto aus = [kan] (double l, double q) { return kan == 1 ? l : kan == 2 ? q : 0.5 * (l + q); }; static const auto en = [] { std::array<double, 256> e; e[0] = 0; for (int v = 1; v < 256; ++v) e[(size_t) v] = enDb (bandDb ((std::uint8_t) v)); return e; }();
+        if (was == 2)
+        {
+            if (d0 == nullptr || d0->fein[0].empty()) { leer (g, r, U8 ("Noch keine Datei gemessen. Zieh eine auf „Analyse“ oder „Prüfen“.")); return; }
+            if (datei != d0 || bild.isNull())
+            {
+                datei = d0; const int n = MessProzessor::Datei::feinN, hh = juce::jmin (h * 2, 640); bild = juce::Image (juce::Image::RGB, n, hh, true); juce::Image::BitmapData d (bild, juce::Image::BitmapData::writeOnly);
+                for (int y = 0; y < hh; ++y) { const int a = juce::jlimit (0, spalten - 1, (int) spalte (y + 1, hh)), e = juce::jlimit (0, spalten - 1, (int) spalte (y, hh)); for (int i = 0; i < n; ++i) { double m = 0; for (int q = a; q <= e; ++q) { const auto k = (size_t) (i * spalten + q); m = juce::jmax (m, aus (en[d0->fein[0][k]], en[d0->fein[1][k]])); } d.setPixelColour (i, y, farbe (m)); } }
+            }
+            g.drawImage (bild, r);
+        }
+        else if (ganz)
         {
             if (b.karte.empty()) { leer (g, r, U8 ("Spiel den Song einmal ab.")); return; }
-            if (nr != b.nummer || bild.isNull()) { nr = b.nummer; bild = juce::Image (juce::Image::RGB, w, juce::jmin (h, 400), true); const int hh = bild.getHeight(); juce::Image::BitmapData d (bild, juce::Image::BitmapData::writeOnly); for (int i = 0; i < w; ++i) { const auto a = (size_t) ((double) i / w * (double) b.karte.size()), e = juce::jmax (a + 1, (size_t) ((double) (i + 1) / w * (double) b.karte.size())); std::array<int, baender> m {}; for (size_t k = a; k < e && k < b.karte.size(); ++k) if (b.karte[k].da) for (size_t q = 0; q < baender; ++q) m[q] = juce::jmax (m[q], (int) b.karte[k].band[q]); for (int y = 0; y < hh; ++y) { const double c = hzSpalte (20 * std::pow (1000.0, 1 - (y + 0.5) / hh)) / proBand - 0.5; const int k = juce::jlimit (0, baender - 2, (int) c); const float u = (float) juce::jlimit (0.0, 1.0, c - k), v = (float) m[(size_t) k] * (1 - u) + (float) m[(size_t) k + 1] * u, dB = v <= 0 ? -200 : v * 0.5f - 127.5f + 3 * (float) ((c * proBand - hzSpalte (1000)) / 48); d.setPixelColour (i, y, hitze ((dB + ti + 10) / ti)); } } }
-            g.drawImage (bild, r); const double e = juce::jmax (1.0, (double) b.karte.size() / 10); if (b.sek < e) { g.setColour (C::text); g.fillRect (r.getX() + r.getWidth() * (float) (b.sek / e), r.getY(), 1.5f, r.getHeight()); } for (int i = 0; i <= 6; ++i) text (g, zeit (e * i / 6), R (r.getX() + r.getWidth() * (float) i / 6 - 18, r.getBottom() + 1, 36, 13), 10, C::muted, 0, juce::Justification::centred);
+            if (nr != b.nummer || bild.isNull())
+            {
+                nr = b.nummer; const int hh = juce::jmin (h, 400); bild = juce::Image (juce::Image::RGB, w, hh, true); juce::Image::BitmapData d (bild, juce::Image::BitmapData::writeOnly);
+                for (int i = 0; i < w; ++i)
+                {
+                    const auto a = (size_t) ((double) i / w * (double) b.karte.size()), e = juce::jmax (a + 1, (size_t) ((double) (i + 1) / w * (double) b.karte.size())); std::array<double, baender> m {};
+                    for (size_t k = a; k < e && k < b.karte.size(); ++k) if (b.karte[k].da) for (size_t q = 0; q < baender; ++q) { const double l = en[b.karte[k].links[q]]; m[q] = juce::jmax (m[q], aus (l, juce::jmax (0.0, en[b.karte[k].band[q]] - l))); }
+                    for (int y = 0; y < hh; ++y) { const double c = spalte (y + 0.5, hh) / proBand - 0.5; const int k = juce::jlimit (0, baender - 2, (int) c); const double u = juce::jlimit (0.0, 1.0, c - k); d.setPixelColour (i, y, farbe (2 * std::exp (std::log (m[(size_t) k] + 1e-20) * (1 - u) + std::log (m[(size_t) k + 1] + 1e-20) * u))); }
+                }
+            }
+            g.drawImage (bild, r); const double e = juce::jmax (1.0, (double) b.karte.size() / 10); if (b.sek < e) { g.setColour (C::text); g.fillRect (r.getX() + r.getWidth() * (float) (b.sek / e), r.getY(), 1.5f, r.getHeight()); }
         }
         else
         {
             if (bild.isNull() || bild.getWidth() != w || bild.getHeight() != h) { bild = juce::Image (juce::Image::RGB, w, h, true); bild.clear (bild.getBounds(), C::window); x = 0; }
             const auto jetzt = juce::Time::getMillisecondCounter(); const int schritt = juce::jlimit (1, 6, (int) ((jetzt - letzte) / 16)); letzte = jetzt;
-            { juce::Image::BitmapData d (bild, juce::Image::BitmapData::readWrite); for (int s = 0; s < schritt; ++s) { for (int y = 0; y < h; ++y) { const double c = zeile (y); const auto k = (size_t) juce::jlimit (0, spalten - 2, (int) c); const double e = 0.5 * juce::jmax (b.live.ll[k] + b.live.rr[k], b.live.ll[k + 1] + b.live.rr[k + 1]); d.setPixelColour (x, y, hitze ((float) (dbE (e) + 4.5 * (c - hzSpalte (1000)) / 48 + ti) / ti)); } x = (x + 1) % w; } }
+            { juce::Image::BitmapData d (bild, juce::Image::BitmapData::readWrite); std::vector<juce::Colour> f ((size_t) h); for (int y = 0; y < h; ++y) { const auto k = (size_t) juce::jlimit (0, spalten - 2, (int) spalte (y + 0.5, h)); f[(size_t) y] = farbe (juce::jmax (aus (b.live.ll[k], b.live.rr[k]), aus (b.live.ll[k + 1], b.live.rr[k + 1]))); } for (int s = 0; s < schritt; ++s) { for (int y = 0; y < h; ++y) d.setPixelColour (x, y, f[(size_t) y]); x = (x + 1) % w; } }
             const auto q = r.toNearestInt(); g.drawImage (bild, q.getX(), q.getY(), w - x, h, x, 0, w - x, h); if (x > 0) g.drawImage (bild, q.getX() + w - x, q.getY(), x, h, 0, 0, x, h);
         }
-        for (int hz : { 50, 100, 200, 500, 1000, 2000, 5000, 10000 }) text (g, hz >= 1000 ? juce::String (hz / 1000) + "k" : juce::String (hz), R (r.getX() - 30, r.getBottom() - r.getHeight() * (float) (std::log (hz / 20.0) / std::log (1000.0)) - 6, 26, 12), 10, C::muted, 0, juce::Justification::centredRight);
+        if (ganz) { const double e = was == 2 ? d0->sekunden : juce::jmax (1.0, (double) b.karte.size() / 10); const int n = r.getWidth() > 300 ? 6 : 3; for (int i = 0; i <= n; ++i) text (g, zeit (e * i / n), R (r.getX() + r.getWidth() * (float) i / (float) n - 18, r.getBottom() + 1, 36, 13), 10, C::muted, 0, juce::Justification::centred); }
+        float zuletzt = 1e9f; for (int hz : { 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 40000, 80000 }) { if (hz >= ob) break; const float y = r.getBottom() - r.getHeight() * (float) (std::log (hz / 20.0) / sp); if (y > zuletzt - 11) continue; zuletzt = y; text (g, hz >= 1000 ? juce::String (hz / 1000) + "k" : juce::String (hz), R (r.getX() - 30, y - 6, 26, 12), 10, C::muted, 0, juce::Justification::centredRight); }
+        const auto ba = sk.removeFromLeft (16).withTrimmedLeft (8); for (int y = 0; y < (int) ba.getHeight(); ++y) { g.setColour (hitze (1 - (float) y / ba.getHeight())); g.fillRect (ba.getX(), ba.getY() + (float) y, ba.getWidth(), 1.5f); }
+        const int st = ba.getHeight() > 110 ? 20 : ba.getHeight() > 50 ? (int) ti / 2 : (int) ti; for (int q = 0; q <= (int) ti; q += st) text (g, db (-q, 0), R (sk.getX() + 2, ba.getY() + ba.getHeight() * (float) q / ti - 6, 24, 12), 9.5f, C::muted);
     }
 };
 

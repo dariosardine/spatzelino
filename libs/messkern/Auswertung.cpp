@@ -40,13 +40,13 @@ template <class Z> static Werte werte (const std::vector<Z>& z, size_t von, size
         if (s[k] > w.sMax) { w.sMax = s[k]; w.sMaxBei = t; }
         if (! c.da) continue;
         ++da; w.clips += c.clips; lr += c.lr; if (c.q[0] + c.q[1] > 2e-6) w.aktiv += 0.1;
-        for (int a = 0; a < 2; ++a) { e[a] += c.q[a]; if (c.tp[a] > tp[a]) { tp[a] = c.tp[a]; if (c.tp[a] >= std::max (tp[0], tp[1])) w.tpBei = t; } sp[a] = std::max (sp[a], (double) c.sp[a]); }
+        for (int a = 0; a < 2; ++a) { e[a] += c.q[a]; if (c.tp[a] > tp[a]) { tp[a] = c.tp[a]; if (c.tp[a] >= std::max (tp[0], tp[1])) w.tpBei = t; } if (c.sp[a] > std::max (sp[0], sp[1])) w.spBei = t; sp[a] = std::max (sp[a], (double) c.sp[a]); }
         if (s[k] > -70 && s[k] > w.sMax - 20) { double p = 0; for (size_t j = i - 29; j <= i; ++j) p = std::max ({ p, (double) z[j].tp[0], (double) z[j].tp[1] }); psr = std::min (psr, dbA (p) - s[k]); }
     }
     if (da == 0) return w;
     w.sekunden = da / 10.0; w.psrMin = psr < 1e8 ? psr : 0;
     for (int a = 0; a < 2; ++a) { w.tp[a] = dbA (tp[a]); w.sp[a] = dbA (sp[a]); w.rms[a] = dbE (e[a] / da); }
-    if (w.i > -70) w.plr = w.spitze() - w.i;
+    w.rmsBeide = dbE ((e[0] + e[1]) / 2 / da); if (w.i > -70) w.plr = w.spitze() - w.i;
     const double nn = std::sqrt (e[0] * e[1]); w.korrelation = nn > 1e-12 ? std::clamp (lr / nn, -1.0, 1.0) : 1;
     w.balance = e[0] > 1e-12 && e[1] > 1e-12 ? dbE (e[1]) - dbE (e[0]) : 0;
     const double summe = e[0] + e[1]; if (summe > 1e-12) { w.monoVerlust = dbE ((summe + 2 * lr) / 4) - dbE (summe / 2); w.breite = std::clamp ((summe - 2 * lr) / (2 * summe), 0.0, 1.0); }
@@ -59,13 +59,42 @@ template <class Z> static Werte werte (const std::vector<Z>& z, size_t von, size
         for (size_t i = von; i + 30 <= bis; i += 30) { double x = 0, y = 0; for (size_t j = i; j < i + 30; ++j) { x += z[j].q[a]; y = std::max (y, (double) z[j].sp[a]); } r.push_back (2 * x / 30); p.push_back (y); }
         if (r.size() < 2) break;
         std::sort (r.rbegin(), r.rend()); std::sort (p.rbegin(), p.rend()); const size_t k = std::max<size_t> (1, (size_t) std::floor (0.2 * (double) r.size() + 0.5)); double x = 0; for (size_t j = 0; j < k; ++j) x += r[j];
-        if (x > 1e-12) { dr += dbA (p[1]) - dbE (x / (double) k); ++kanaele; }
+        if (x > 1e-12) { w.drK[a] = dbA (p[1]) - dbE (x / (double) k); dr += w.drK[a]; ++kanaele; }
     }
     if (kanaele > 0) w.dr = dr / kanaele;
     return w;
 }
 Werte werteAus (const std::vector<Kurz>& z, size_t a, size_t b) { return werte (z, a, b); }
 Werte werteAus (const std::vector<Zelle>& z, size_t a, size_t b) { return werte (z, a, b); }
+
+//== what is in the file =======================================================
+Grenze grenzfrequenz (const std::array<double, spalten>& leistung, double rate)
+{
+    Grenze g; const int ende = std::min (spalten, (int) std::floor (hzSpalte (rate / 2))), an = (int) hzSpalte (7000); g.hz = rate / 2; if (ende - an < 24) return g;
+    std::vector<double> l ((size_t) ende); double hoch = -200; for (int c = 0; c < ende; ++c) { l[(size_t) c] = std::max (-190.0, dbE (leistung[(size_t) c])); hoch = std::max (hoch, l[(size_t) c]); } if (hoch < -100) return g;
+    const auto mittel = [&l, ende] (int a, int b) { a = std::max (a, 0); b = std::min (b, ende); double s = 0; for (int c = a; c < b; ++c) s += l[(size_t) c]; return b > a ? s / (b - a) : -200.0; };
+    // a cliff: at least 18 dB lower within an eighth of an octave, and nothing comes back above it
+    int bei = -1; double tief = 0; for (int c = an; c < ende - 2; ++c) { const double vor = mittel (c - 9, c - 3), nach = mittel (c + 2, c + 9), d = vor - nach; if (d < 18 || d < tief) continue; double danach = -200; for (int q = c + 3; q < ende; ++q) danach = std::max (danach, l[(size_t) q]); if (danach > vor - 10) continue; tief = d; bei = c; }
+    if (bei >= 0) { const double vor = mittel (bei - 9, bei - 3), halb = vor - 6; int c = bei - 5; while (c + 1 < ende && mittel (c, c + 2) > halb) ++c; g.hz = std::min (rate / 2, spalteHz (c)); g.steil = true; return g; }
+    int c = ende - 1; while (c > 0 && l[(size_t) c] < hoch - 95) --c; g.hz = c >= ende - 2 ? rate / 2 : spalteHz (c); return g;       // no cliff: the highest frequency less than 95 dB below the loudest
+}
+Inhalt inhalt (const std::vector<Zelle>& z, const std::vector<Welle>& w, const std::array<double, spalten>& leistung, double rate)
+{
+    Inhalt i; double e[5] {}, su = 0; std::array<double, 256> en; en[0] = 0; for (int v = 1; v < 256; ++v) en[(size_t) v] = enDb (bandDb ((std::uint8_t) v));
+    std::array<double, spalten> l = leistung; double da = 0; for (double x : l) da += x; const bool ausKarte = da < 1e-12; if (ausKarte) l.fill (0);
+    for (auto& c : z) if (c.da) for (int b = 0; b < baender; ++b) { const double x = en[c.band[b]], hz = bandHz (b); e[hz < 20 ? 3 : hz < 250 ? 0 : hz < 4000 ? 1 : hz < 20000 ? 2 : 4] += x; su += x; if (ausKarte) for (int q = 0; q < proBand; ++q) l[(size_t) (b * proBand + q)] += x; }
+    if (ausKarte && ! z.empty()) for (auto& x : l) x /= (double) z.size();
+    for (int k = 0; k < 5; ++k) i.anteil[k] = su > 0 && e[k] > 0 ? dbE (e[k] / su) : nichts;
+    i.grenze = grenzfrequenz (l, rate);
+    if (i.grenze.steil && rate > 50000) { static const double alt[] = { 44100, 48000, 88200, 96000, 176400, 192000 }; for (double a : alt) if (a < rate * 0.8 && i.grenze.hz <= a / 2 * 1.025 && i.grenze.hz > a / 2 * 0.86) { i.hochgerechnetVon = a; break; } }
+    if (i.grenze.steil && i.hochgerechnetVon == 0 && i.grenze.hz < 20700 && i.grenze.hz > 9000) i.kbit = i.grenze.hz < 16700 ? 128 : i.grenze.hz < 18200 ? 160 : i.grenze.hz < 19700 ? 192 : 320;
+    // silence: below -60 dBFS at the start, at the end and for at least one second in between
+    size_t a = 0; while (a < w.size() && ! w[a].da) ++a; const size_t ab = a; const auto still = [&w] (size_t k) { return std::max ((int) w[k].hoch, -(int) w[k].tief) <= 33; }; while (a < w.size() && w[a].da && still (a)) ++a;
+    size_t b = w.size(); while (b > a && ! w[b - 1].da) --b; const size_t bis = b; while (b > a && w[b - 1].da && still (b - 1)) --b;
+    i.stillAnfang = (double) (a - ab) / 100; i.stillEnde = (double) (bis - b) / 100;
+    for (size_t k = a; k < b;) { if (! w[k].da || ! still (k)) { ++k; continue; } const size_t v = k; while (k < b && w[k].da && still (k)) ++k; if (k - v >= 100) i.pausen.push_back ({ (double) v / 100, (double) (k - v) / 100 }); }
+    return i;
+}
 
 Klangbild klangbild (const std::vector<Zelle>& z, size_t von, size_t bis)
 {

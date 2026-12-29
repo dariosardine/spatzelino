@@ -218,23 +218,30 @@ void MessProzessor::blindAntwort (int was)
 
 //== files =====================================================================
 static juce::AudioFormatManager& formate() { static juce::AudioFormatManager m; static const bool b = [] { m.registerBasicFormats(); return true; }(); juce::ignoreUnused (b); return m; }
+void dateiAngaben (const juce::File&, juce::AudioFormatReader&, MessProzessor::Datei&);       // Analyse.cpp
 bool MessProzessor::analysiere (const juce::File& f, Datei& d, bool mitOgg, std::shared_ptr<juce::AudioBuffer<float>>* ton, std::vector<Anschlag>* schlaege)
 {
     std::unique_ptr<juce::AudioFormatReader> r (formate().createReaderFor (f)); if (r == nullptr || r->sampleRate < 8000 || r->lengthInSamples < 100 || r->lengthInSamples > (juce::int64) (r->sampleRate * 3 * 3600)) return false;
     d.name = f.getFileNameWithoutExtension(); d.rate = r->sampleRate; d.bits = (int) r->bitsPerSample; d.kanaele = (int) r->numChannels; d.sekunden = (double) r->lengthInSamples / r->sampleRate;
     d.format = r->getFormatName().upToFirstOccurrenceOf (" file", false, true) + ", " + juce::String (r->sampleRate / 1000, 1).replaceCharacter ('.', ',') + " kHz, " + juce::String (d.bits) + (r->usesFloatingPointData ? " Bit float" : " Bit") + (d.kanaele == 1 ? ", Mono" : ", Stereo");
-    Messwerk m; m.vorbereiten (r->sampleRate); if (ton != nullptr) *ton = std::make_shared<juce::AudioBuffer<float>> (2, (int) r->lengthInSamples);
+    dateiAngaben (f, *r, d); Messwerk m; m.vorbereiten (r->sampleRate); { Vorgabe v; v.mittelung = 0.05; m.setze (v); } for (auto& q : d.fein) q.assign ((size_t) Datei::feinN * spalten, 0); int scheibe = 0; if (ton != nullptr) *ton = std::make_shared<juce::AudioBuffer<float>> (2, (int) r->lengthInSamples);
     juce::AudioBuffer<float> b (2, 65536); std::int64_t still = 0; bool angefangen = false; std::int64_t letzterTon = 0; double su[2] {};
-    const auto fuettere = [] (Messwerk& w, const juce::AudioBuffer<float>& q, std::int64_t pos, int n) { Stueck s; for (int i = 0; i < n; i += Stueck::maxLaenge) { s.n = juce::jmin (Stueck::maxLaenge, n - i); s.pos = pos + i; s.laeuft = true; for (int c = 0; c < 2; ++c) std::copy_n (q.getReadPointer (c, i), s.n, s.x[c]); w.verarbeite (s); } };
+    const auto fuettere = [] (Messwerk& w, const juce::AudioBuffer<float>& q, std::int64_t pos, int n, int ab = 0) { Stueck s; for (int i = ab; i < ab + n; i += Stueck::maxLaenge) { s.n = juce::jmin (Stueck::maxLaenge, ab + n - i); s.pos = pos + i; s.laeuft = true; for (int c = 0; c < 2; ++c) std::copy_n (q.getReadPointer (c, i), s.n, s.x[c]); w.verarbeite (s); } };
     for (juce::int64 p = 0; p < r->lengthInSamples; p += b.getNumSamples())
     {
         const int n = (int) juce::jmin<juce::int64> (b.getNumSamples(), r->lengthInSamples - p); r->read (&b, 0, n, p, true, true); if (r->numChannels == 1) b.copyFrom (1, 0, b, 0, 0, n);
-        fuettere (m, b, p, n); if (ton != nullptr) for (int c = 0; c < 2; ++c) (*ton)->copyFrom (c, (int) p, b, c, 0, n);
+        for (int ab = 0; ab < n;)       // in slices, so that the spectrogram gets one column per slice
+        {
+            const auto grenze = (juce::int64) ((double) (scheibe + 1) / Datei::feinN * (double) r->lengthInSamples); const int z = (int) juce::jlimit<juce::int64> (1, n - ab, grenze - (p + ab)); fuettere (m, b, p, z, ab); ab += z;
+            if (p + ab >= grenze && scheibe < Datei::feinN) { for (size_t q = 0; q < spalten; ++q) { d.fein[0][(size_t) scheibe * spalten + q] = dbBand (dbE (m.live.ll[q])); d.fein[1][(size_t) scheibe * spalten + q] = dbBand (dbE (m.live.rr[q])); } ++scheibe; }
+        }
+        if (ton != nullptr) for (int c = 0; c < 2; ++c) (*ton)->copyFrom (c, (int) p, b, c, 0, n);
         for (int i = 0; i < n; ++i) { const float a = b.getSample (0, i), e = b.getSample (1, i); su[0] += a; su[1] += e; if (std::abs (a) + std::abs (e) > 0.0002f) { if (! angefangen) { still = p + i; angefangen = true; } letzterTon = p + i; } }
         if (auto* t = juce::Thread::getCurrentThread(); t != nullptr && t->threadShouldExit()) return false;
     }
-    d.stillAnfang = still / d.rate; d.stillEnde = (double) (r->lengthInSamples - letzterTon) / d.rate; d.gleich = juce::jmax (std::abs (su[0]), std::abs (su[1])) / (double) r->lengthInSamples;
+    d.stillAnfang = still / d.rate; d.stillEnde = (double) (r->lengthInSamples - letzterTon) / d.rate; for (int c = 0; c < 2; ++c) d.gleichK[c] = su[c] / (double) r->lengthInSamples; d.gleich = std::abs (d.gleichK[0]) > std::abs (d.gleichK[1]) ? d.gleichK[0] : d.gleichK[1];
     d.w = werteAus (m.song, 0, m.song.size()); d.bild = klangbild (m.song, 0, m.song.size()); d.chroma = chroma (m.song, 0, m.song.size()); d.tempo = tempo (m.anschlaege, 0, 1e9); if (schlaege != nullptr) *schlaege = m.anschlaege;
+    { std::array<double, spalten> l; const double g = juce::jmax (1e-9, m.summenGewicht); for (size_t i = 0; i < spalten; ++i) l[i] = 0.5 * (m.summe.ll[i] + m.summe.rr[i]) / g; d.inhalt = inhalt (m.song, m.wellen, l, d.rate); for (int i = 0; i < 32; ++i) if (m.bitsBenutzt >> i & 1u) { d.bitsBenutzt = 32 - i; break; } if (m.ueberVoll) d.bitsBenutzt = 32; }
     d.song = std::move (m.song); d.wellen = std::move (m.wellen); d.ereignisse = std::move (m.ereignisse); d.da = true;
     if (mitOgg && (std::abs (d.rate - 44100) < 1 || std::abs (d.rate - 48000) < 1))
     {   // encode for real, decode again and measure the peaks: Spotify uses Ogg Vorbis with about these rates
@@ -302,7 +309,7 @@ void MessProzessor::ladeOrdner (const juce::File& o)
 void MessProzessor::ladeSammlung()
 {
     auto r = std::make_shared<Referenz>(); r->name = "Deine Musiksammlung (" + juce::String (Sammlung::songs) + " Songs)"; for (auto& q : referenzen) if (q->name == r->name) return;
-    r->bild.da = true; r->bild.lufs = Sammlung::lufs; for (size_t i = 0; i < baender; ++i) { r->bild.mittel[i] = Sammlung::mittel[i]; r->bild.tief[i] = Sammlung::tief[i]; r->bild.hoch[i] = Sammlung::hoch[i]; r->bild.breite[i] = Sammlung::breite[i]; }
+    r->bild.da = true; r->bild.lufs = Sammlung::lufs; r->bild.mittel.fill (-200); r->bild.tief = r->bild.hoch = r->bild.mittel; r->bild.breite.fill (0); for (size_t i = 0; i < juce::jmin<size_t> (baender, std::size (Sammlung::mittel)); ++i) { r->bild.mittel[i] = Sammlung::mittel[i]; r->bild.tief[i] = Sammlung::tief[i]; r->bild.hoch[i] = Sammlung::hoch[i]; r->bild.breite[i] = Sammlung::breite[i]; }
     r->werte.i = Sammlung::lufs; r->werte.lra = Sammlung::lra; r->werte.plr = Sammlung::plr; r->werte.breite = Sammlung::weite; referenzen.push_back (r); ++refStand;
 }
 void MessProzessor::gibZielWeiter()
@@ -355,7 +362,7 @@ void MessProzessor::getStateInformation (juce::MemoryBlock& m)
                 const auto sp = [&] (auto f) { for (size_t i = 0; i < n; ++i) f (kern.song[i]); };              // column by column: compresses far better
                 sp ([&] (const Zelle& c) { z.writeByte (c.da ? 1 : 0); }); for (int a = 0; a < 2; ++a) { sp ([&, a] (const Zelle& c) { z.writeFloat (c.q[a]); }); sp ([&, a] (const Zelle& c) { z.writeFloat (c.tp[a]); }); sp ([&, a] (const Zelle& c) { z.writeFloat (c.sp[a]); }); }
                 sp ([&] (const Zelle& c) { z.writeFloat (c.k); }); sp ([&] (const Zelle& c) { z.writeFloat (c.lr); }); sp ([&] (const Zelle& c) { z.writeShort ((short) c.clips); }); sp ([&] (const Zelle& c) { z.writeFloat (c.hz); }); sp ([&] (const Zelle& c) { z.writeFloat (c.sicher); }); sp ([&] (const Zelle& c) { z.writeFloat (c.bpm); });
-                for (int b = 0; b < baender; ++b) { sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.band[b]); }); sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.seite[b]); }); } for (int b = 0; b < 8; ++b) sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.phase[b]); }); for (int b = 0; b < 12; ++b) sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.chroma[b]); }); }
+                for (int b = 0; b < baender; ++b) { sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.band[b]); }); sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.seite[b]); }); sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.links[b]); }); } for (int b = 0; b < 8; ++b) sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.phase[b]); }); for (int b = 0; b < 12; ++b) sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.chroma[b]); }); }
             auto* c = x.createNewChildElement ("Song"); c->setAttribute ("rate", kern.rate); c->addTextElement (juce::Base64::toBase64 (o.getData(), o.getDataSize()));
         }
     }
@@ -382,7 +389,7 @@ void MessProzessor::setStateInformation (const void* d, int n)
             std::vector<Zelle> s ((size_t) l); const auto sp = [&s] (auto f) { for (auto& q : s) f (q); }; const auto fl = [&z] (float hoch) { const float q = z.readFloat(); return std::isfinite (q) ? juce::jlimit (-hoch, hoch, q) : 0.0f; };
             sp ([&] (Zelle& q) { q.da = z.readByte() == 1; }); for (int a = 0; a < 2; ++a) { sp ([&, a] (Zelle& q) { q.q[a] = std::abs (fl (1e6f)); }); sp ([&, a] (Zelle& q) { q.tp[a] = std::abs (fl (1e4f)); }); sp ([&, a] (Zelle& q) { q.sp[a] = std::abs (fl (1e4f)); }); }
             sp ([&] (Zelle& q) { q.k = std::abs (fl (1e6f)); }); sp ([&] (Zelle& q) { q.lr = fl (1e6f); }); sp ([&] (Zelle& q) { q.clips = (std::uint16_t) z.readShort(); }); sp ([&] (Zelle& q) { q.hz = std::abs (fl (1e5f)); }); sp ([&] (Zelle& q) { q.sicher = std::abs (fl (1)); }); sp ([&] (Zelle& q) { q.bpm = std::abs (fl (1000)); });
-            for (int b = 0; b < baender; ++b) { sp ([&, b] (Zelle& q) { q.band[b] = (std::uint8_t) z.readByte(); }); sp ([&, b] (Zelle& q) { q.seite[b] = (std::uint8_t) z.readByte(); }); } for (int b = 0; b < 8; ++b) sp ([&, b] (Zelle& q) { q.phase[b] = (std::int8_t) z.readByte(); }); for (int b = 0; b < 12; ++b) sp ([&, b] (Zelle& q) { q.chroma[b] = (std::uint8_t) z.readByte(); });
+            for (int b = 0; b < baender; ++b) { sp ([&, b] (Zelle& q) { q.band[b] = (std::uint8_t) z.readByte(); }); sp ([&, b] (Zelle& q) { q.seite[b] = (std::uint8_t) z.readByte(); }); sp ([&, b] (Zelle& q) { q.links[b] = (std::uint8_t) z.readByte(); }); } for (int b = 0; b < 8; ++b) sp ([&, b] (Zelle& q) { q.phase[b] = (std::int8_t) z.readByte(); }); for (int b = 0; b < 12; ++b) sp ([&, b] (Zelle& q) { q.chroma[b] = (std::uint8_t) z.readByte(); });
             const double r = c->getDoubleAttribute ("rate", 48000); if (r > 7000 && r < 800000 && std::abs (r - kern.rate) > 0.5) kern.vorbereiten (r);
             const std::lock_guard k (kern.schloss); kern.song = std::move (s); ++kern.stand;
         }
