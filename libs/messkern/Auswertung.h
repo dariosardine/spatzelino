@@ -32,7 +32,8 @@ struct Vergleich { double prozent = 0; std::array<float, baender> unterschied {}
 Vergleich vergleiche (const Klangbild& ich, const Klangbild& ziel);
 Klangbild mische (const std::vector<Klangbild>&);                                                     // several references -> one target range
 
-struct Hinweis { int gewicht = 0; std::string titel, text, rat; double t = -1; };                     // gewicht 3 = important, 2 = worth a look, 1 = note, 0 = fine
+struct Hinweis { int gewicht = 0; std::string titel, text, rat; double t = -1; int art = 0; double von = 0, bis = 0; };       // art says how to look for the track behind it
+                                          // gewicht 3 = important, 2 = worth a look, 1 = note, 0 = fine
 struct PruefDaten
 {
     Werte w; Klangbild bild; const Klangbild* ziel = nullptr; Werte zielWerte; bool summe = true, fertig = false;       // fertig = a master, not a mix
@@ -40,6 +41,9 @@ struct PruefDaten
     std::array<double, 8> phase {}; double stillAnfang = 0, stillEnde = 0; int bits = 0; double rate = 0;
 };
 std::vector<Hinweis> pruefe (const PruefDaten&);
+// Which track is behind a problem of the master? 1 range of frequencies, 2 peak, 3 clip, 4 click, 5 drop-out, 6 side signal, 7 side signal in the bass, 8 one-sided, 9 DC
+struct Spurdatei { std::string name; const std::vector<Zelle>* song; const std::vector<Ereignis>* ereignisse; double gleich; };
+std::string verursacher (const Hinweis&, const std::vector<Spurdatei>&);
 void sucheBrummen (const std::array<float, spalten>& ruhe, double laut, double& hz, double& ueber);     // laut = level of the music, dBFS
 
 struct Verdeckung { double anteil = 0; std::array<float, baender> band {}; };                         // 0..1 of the common time

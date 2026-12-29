@@ -388,26 +388,51 @@ void sucheBrummen (const std::array<float, spalten>& ruhe, double laut, double& 
     }
 }
 static std::string z (double v, int st = 1) { char b[64]; std::snprintf (b, sizeof b, "%.*f", st, v); std::string s (b); for (auto& c : s) if (c == '.') c = ','; if (! s.empty() && s[0] == '-') s = "\xe2\x88\x92" + s.substr (1); return s; }
+std::string verursacher (const Hinweis& h, const std::vector<Spurdatei>& spuren)
+{
+    std::vector<std::pair<double, const Spurdatei*>> l; double summe = 0; static std::array<double, 256> en = [] { std::array<double, 256> e; e[0] = 0; for (int v = 1; v < 256; ++v) e[(size_t) v] = enDb (bandDb ((std::uint8_t) v)); return e; }();
+    for (auto& s : spuren)
+    {
+        double x = 0; const auto& z = *s.song;
+        switch (h.art)
+        {
+            case 1: for (auto& c : z) if (c.da) for (int b = std::max (0, (int) (hzSpalte (h.von) / proBand)); b <= std::min (baender - 1, (int) (hzSpalte (h.bis) / proBand)); ++b) x += en[c.band[b]]; break;
+            case 2: { const auto m = (size_t) std::max (0.0, h.t * 10); for (size_t i = m > 0 ? m - 1 : 0; i <= m + 1 && i < z.size(); ++i) x = std::max ({ x, (double) z[i].tp[0], (double) z[i].tp[1] }); break; }
+            case 3: case 4: case 5: { const auto f = h.art == 3 ? Fehler::clip : h.art == 4 ? Fehler::knackser : Fehler::aussetzer; for (auto& e : *s.ereignisse) x += e.art == f; break; }
+            case 6: for (auto& c : z) if (c.da) x += std::max (0.0, (double) c.q[0] + c.q[1] - 2 * c.lr); break;
+            case 7: for (auto& c : z) if (c.da) for (int b = 0; b <= (int) (hzSpalte (120) / proBand); ++b) x += en[c.seite[b]]; break;
+            case 8: for (auto& c : z) if (c.da) x += h.von * ((double) c.q[1] - c.q[0]); break;
+            case 9: x = std::abs (s.gleich) > 0.0005 ? std::abs (s.gleich) : 0; break;
+            default: return {};
+        }
+        if (x > 1e-9) { l.push_back ({ x, &s }); summe += x; }
+    }
+    if (l.empty()) return {}; std::sort (l.begin(), l.end(), [] (auto& a, auto& b) { return a.first > b.first; }); const auto& e = l[0]; const auto pro = [summe] (double x) { return " (" + z (100 * x / summe, 0) + " %)"; };
+    if (h.art == 2) return "Lauteste Spur an dieser Stelle: " + e.second->name + " (" + z (dbA (e.first)) + " dBTP).";
+    if (h.art >= 3 && h.art <= 5) { std::string t = "Zu finden auf: "; for (size_t i = 0; i < std::min<size_t> (3, l.size()); ++i) t += (i > 0 ? ", " : "") + l[i].second->name; return t + "."; }
+    if (h.art == 9) return "Zu finden auf: " + e.second->name + ".";
+    std::string t = (h.art == 1 ? "Dort spielt vor allem: " : h.art == 8 ? "Am stärksten schiebt: " : "Am meisten Seite bringt: ") + e.second->name + pro (e.first); if (l.size() > 1 && l[1].first > 0.25 * summe) t += ", " + l[1].second->name + pro (l[1].first); return t + ".";
+}
 std::vector<Hinweis> pruefe (const PruefDaten& d)
 {
-    std::vector<Hinweis> h; const auto neu = [&h] (int g, std::string t, std::string x, std::string r = {}, double wann = -1) { h.push_back ({ g, std::move (t), std::move (x), std::move (r), wann }); };
+    std::vector<Hinweis> h; const auto neu = [&h] (int g, std::string t, std::string x, std::string r = {}, double wann = -1, int art = 0, double von = 0) { h.push_back ({ g, std::move (t), std::move (x), std::move (r), wann, art, von, 0 }); };
     const auto& w = d.w; if (w.sekunden < 3 || w.i <= -70) { neu (1, "Noch zu wenig gehört", "Bitte mindestens einige Sekunden abspielen.", ""); return h; }
     int clip = 0, knack = 0, aus = 0, tp = 0, un = 0; double tClip = -1, tKnack = -1, tAus = -1, tTp = -1, hoch = -200;
     for (auto& e : d.ereignisse) switch (e.art) { case Fehler::clip: if (clip++ == 0) tClip = e.t; break; case Fehler::knackser: if (knack++ == 0) tKnack = e.t; break; case Fehler::aussetzer: if (aus++ == 0) tAus = e.t; break; case Fehler::spitze: if (e.wert > hoch) { hoch = e.wert; tTp = e.t; } ++tp; break; case Fehler::ungueltig: ++un; break; case Fehler::gleichspannung: break; }
     if (un > 0) neu (3, "Ungültige Werte im Signal", "Ein Plugin davor liefert keine gültigen Zahlen.", "Plugins davor einzeln ausschalten, bis die Meldung verschwindet.");
-    if (clip > 0) neu (3, "Übersteuert", std::to_string (clip) + (clip == 1 ? " Stelle" : " Stellen") + " mit abgeschnittenen Spitzen.", "Pegel vor dieser Stelle senken. Schon übersteuerte Aufnahmen reparieren oder neu aufnehmen.", tClip);
-    if (tp > 0 && d.summe) neu (w.spitze() > 0 ? 3 : 2, "True Peak zu hoch", "Höchste Spitze " + z (w.spitze()) + " dBTP, Grenze " + z (d.tpGrenze) + ".", (d.fertig ? "Ausgang des Limiters um " : "Summe um ") + z (w.spitze() - d.tpGrenze + 0.05) + " dB senken.", tTp);
-    if (aus > 0) neu (3, "Aussetzer", std::to_string (aus) + (aus == 1 ? " kurze Lücke" : " kurze Lücken") + " mitten im Ton.", "Stelle ansehen. Oft ein harter Schnitt oder ein überlasteter Computer.", tAus);
-    if (knack > 0) neu (2, "Knackser", std::to_string (knack) + (knack == 1 ? " Verdacht." : " Verdachtsfälle."), "Hör die Stellen in der Fehlerliste kurz an. Ist es ein Schnitt, hilft ein kurzer Crossfade.", tKnack);
-    if (std::abs (d.gleichspannung) > 0.001) neu (2, "Gleichspannung", "Die Mitte liegt bei " + z (dbA (std::abs (d.gleichspannung))) + " dBFS statt bei null.", "Einen Low-Cut bei 20 Hz auf die Spur setzen.");
+    if (clip > 0) neu (3, "Übersteuert", std::to_string (clip) + (clip == 1 ? " Stelle" : " Stellen") + " mit abgeschnittenen Spitzen.", "Pegel vor dieser Stelle senken. Schon übersteuerte Aufnahmen reparieren oder neu aufnehmen.", tClip, 3);
+    if (tp > 0 && d.summe) neu (w.spitze() > 0 ? 3 : 2, "True Peak zu hoch", "Höchste Spitze " + z (w.spitze()) + " dBTP, Grenze " + z (d.tpGrenze) + ".", (d.fertig ? "Ausgang des Limiters um " : "Summe um ") + z (w.spitze() - d.tpGrenze + 0.05) + " dB senken.", tTp, 2);
+    if (aus > 0) neu (3, "Aussetzer", std::to_string (aus) + (aus == 1 ? " kurze Lücke" : " kurze Lücken") + " mitten im Ton.", "Stelle ansehen. Oft ein harter Schnitt oder ein überlasteter Computer.", tAus, 5);
+    if (knack > 0) neu (2, "Knackser", std::to_string (knack) + (knack == 1 ? " Verdacht." : " Verdachtsfälle."), "Hör die Stellen in der Fehlerliste kurz an. Ist es ein Schnitt, hilft ein kurzer Crossfade.", tKnack, 4);
+    if (std::abs (d.gleichspannung) > 0.001) neu (2, "Gleichspannung", "Die Mitte liegt bei " + z (dbA (std::abs (d.gleichspannung))) + " dBFS statt bei null.", "Einen Low-Cut bei 20 Hz auf die Spur setzen.", -1, 9);
     if (d.brummen > 0) neu (2, "Netzbrummen", "Töne bei " + z (d.brummen, 0) + " Hz und Vielfachen, " + z (d.brummDb, 0) + " dB über der Umgebung.", "Kabel und Netzteile prüfen, sonst mit RX De-hum reparieren.");
     if (d.summe)
     {
-        if (d.phase[0] < 0.3 && d.phase[0] > -2) neu (d.phase[0] < 0 ? 3 : 2, "Bass nicht mittig", "Unter 60 Hz ist die Korrelation nur " + z (d.phase[0], 2) + ".", "Bass und Kick unter 120 Hz auf Mono stellen.");
-        if (w.monoVerlust < -4.5) neu (3, "Verlust in Mono", "In Mono wird der Mix " + z (-w.monoVerlust) + " dB leiser.", "Breite Spuren einzeln auf Mono prüfen. Oft hilft es, die Polung oder einen Verbreiterer zu ändern.");
-        else if (w.korrelation < 0.1) neu (2, "Sehr breit", "Korrelation im Schnitt nur " + z (w.korrelation, 2) + ".", "Mix in Mono anhören. Verschwindet etwas Wichtiges, dort die Breite verringern.");
+        if (d.phase[0] < 0.3 && d.phase[0] > -2) neu (d.phase[0] < 0 ? 3 : 2, "Bass nicht mittig", "Unter 60 Hz ist die Korrelation nur " + z (d.phase[0], 2) + ".", "Bass und Kick unter 120 Hz auf Mono stellen.", -1, 7);
+        if (w.monoVerlust < -4.5) neu (3, "Verlust in Mono", "In Mono wird der Mix " + z (-w.monoVerlust) + " dB leiser.", "Breite Spuren einzeln auf Mono prüfen. Oft hilft es, die Polung oder einen Verbreiterer zu ändern.", -1, 6);
+        else if (w.korrelation < 0.1) neu (2, "Sehr breit", "Korrelation im Schnitt nur " + z (w.korrelation, 2) + ".", "Mix in Mono anhören. Verschwindet etwas Wichtiges, dort die Breite verringern.", -1, 6);
         else if (w.korrelation > 0.985) neu (1, "Fast Mono", "Links und rechts sind nahezu gleich.", "Wenn das nicht gewollt ist: einige Spuren zur Seite legen.");
-        if (std::abs (w.balance) > 1.5) neu (2, "Schieflage", std::string (w.balance > 0 ? "Rechts" : "Links") + " ist " + z (std::abs (w.balance)) + " dB lauter.", "Panorama der lautesten Spuren prüfen.");
+        if (std::abs (w.balance) > 1.5) neu (2, "Schieflage", std::string (w.balance > 0 ? "Rechts" : "Links") + " ist " + z (std::abs (w.balance)) + " dB lauter.", "Panorama der lautesten Spuren prüfen.", -1, 8, w.balance > 0 ? 1 : -1);
         if (w.psrMin > 0 && w.psrMin < 6 && w.i > -16) neu (2, "Stark zusammengedrückt", "An der dichtesten Stelle liegen Spitze und Lautheit nur " + z (w.psrMin) + " dB auseinander.", "Weniger Limiter oder Summenkompression probieren und gleich laut vergleichen.");
         if (d.lufsZiel < 0 && std::abs (w.i - d.lufsZiel) > 1) neu (1, w.i > d.lufsZiel ? "Lauter als dein Ziel" : "Leiser als dein Ziel", z (w.i) + " LUFS statt " + z (d.lufsZiel) + ".", "");
         if (! d.fertig && w.spitze() > -3 && tp == 0) neu (1, "Wenig Luft für das Mastering", "Höchste Spitze " + z (w.spitze()) + " dBTP.", "Für das Mastering reichen −6 bis −3 dBTP.");
@@ -416,7 +441,7 @@ std::vector<Hinweis> pruefe (const PruefDaten& d)
     if (d.ziel != nullptr && d.ziel->da && d.bild.da)
     {
         const auto v = vergleiche (d.bild, *d.ziel); struct B { const char* n; double a, b; }; static const B b[] = { { "Tiefbass (30 bis 60 Hz)", 30, 60 }, { "Bass (60 bis 150 Hz)", 60, 150 }, { "Tiefe Mitten (150 bis 400 Hz)", 150, 400 }, { "Mitten (400 Hz bis 2 kHz)", 400, 2000 }, { "Präsenz (2 bis 6 kHz)", 2000, 6000 }, { "Höhen (6 bis 16 kHz)", 6000, 16000 } };
-        std::vector<Hinweis> t; for (auto& q : b) { double s = 0, dr = 0; int n = 0; for (int k = (int) (hzSpalte (q.a) / proBand); k <= (int) (hzSpalte (q.b) / proBand); ++k) { const auto K = (size_t) k; s += v.unterschied[K]; dr += std::max ({ 0.0f, d.bild.mittel[K] - d.ziel->hoch[K], d.ziel->tief[K] - d.bild.mittel[K] }); ++n; } s /= n; dr /= n; if (std::abs (s) > 2.5 && dr > 0.7) t.push_back ({ std::abs (s) > 5 ? 3 : 2, s > 0 ? std::string ("Mehr als die Referenz: ") + q.n : std::string ("Weniger als die Referenz: ") + q.n, "Im Schnitt " + z (std::abs (s)) + " dB " + (s > 0 ? "mehr" : "weniger") + ".", s > 0 ? "Mit dem EQ breit absenken oder die lauteste Spur in diesem Bereich leiser machen." : "Prüfen, welche Spur diesen Bereich füllen soll, und sie dort anheben.", -1 }); }
+        std::vector<Hinweis> t; for (auto& q : b) { double s = 0, dr = 0; int n = 0; for (int k = (int) (hzSpalte (q.a) / proBand); k <= (int) (hzSpalte (q.b) / proBand); ++k) { const auto K = (size_t) k; s += v.unterschied[K]; dr += std::max ({ 0.0f, d.bild.mittel[K] - d.ziel->hoch[K], d.ziel->tief[K] - d.bild.mittel[K] }); ++n; } s /= n; dr /= n; if (std::abs (s) > 2.5 && dr > 0.7) t.push_back ({ std::abs (s) > 5 ? 3 : 2, s > 0 ? std::string ("Mehr als die Referenz: ") + q.n : std::string ("Weniger als die Referenz: ") + q.n, "Im Schnitt " + z (std::abs (s)) + " dB " + (s > 0 ? "mehr" : "weniger") + ".", s > 0 ? "Mit dem EQ breit absenken oder die lauteste Spur in diesem Bereich leiser machen." : "Prüfen, welche Spur diesen Bereich füllen soll, und sie dort anheben.", -1, 1, q.a, q.b }); }
         std::sort (t.begin(), t.end(), [] (auto& x, auto& y) { return x.gewicht > y.gewicht; }); for (size_t i = 0; i < std::min<size_t> (2, t.size()); ++i) h.push_back (t[i]);
     }
     std::stable_sort (h.begin(), h.end(), [] (auto& a, auto& b) { return a.gewicht > b.gewicht; });

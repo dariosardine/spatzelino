@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "fundament/HostDaten.h"
@@ -86,6 +87,7 @@ public:
 
     struct Eintrag { juce::String name, wert, hilfe; int farbe = 0; static juce::String u (const char* t) { return juce::String::fromUTF8 (t); } static juce::String u (const juce::String& t) { return t; } template <class N> Eintrag (const N& n, juce::String w, const char* h, int f) : name (u (n)), wert (std::move (w)), hilfe (u (h)), farbe (f) {} }; struct Gruppe { juce::String titel, warnung; std::vector<Eintrag> l; };       // farbe: 0 normal, 1 good, 2 look, 3 problem
     std::vector<Gruppe> analyseSong(); static std::vector<Gruppe> analyseDatei (const Datei&, double tpGrenze);
+    std::map<std::string, std::string> ursachen; juce::uint32 ursachenZeit = 0;                          // which track is behind a hint, refreshed every 3 s
     struct Stand { juce::String name; juce::int64 zeit = 0; Mess::Werte w; Mess::Klangbild bild; };          // saved versions of the mix
     std::vector<Stand> staende; void merkeStand (const juce::String& name);
     struct Standbild { juce::String name; std::array<float, Mess::spalten> db; bool sichtbar = true; };
