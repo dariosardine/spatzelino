@@ -424,6 +424,20 @@ static void physicsTests()
         const double amp = std::sqrt (2.0 * e / juce::jmax ((juce::int64) 1, total));
         const double allowed = juce::MathConstants<double>::twoPi * 220.0 / 48000.0 * amp * 1.3 + 1.0e-6;
         check (e > 1.0 && maxJump < allowed, "Hall-Return 6000 Samples vor der Spur (ASIO-Guard): sauberer Sinus (Sprung / erlaubt)", maxJump / allowed);
+        check (room.groessteVerspaetung() > 0 && room.roomSyncState.load() == 3, "Hall-Return vor der Spur: Verspaetung wird gemessen (Samples)", room.groessteVerspaetung());
+        {
+            bool gemeldet = false;
+            for (auto& i : SetupCheck::run (room, {})) gemeldet = gemeldet || i.title.contains (juce::CharPointer_UTF8 ("ms zu sp\xc3\xa4t"));
+            check (gemeldet, "Pruefen: verspaeteter Hall wird gemeldet, mit Anleitung", gemeldet);
+            // the track is calculated first (what a send in Cubase brings about): exact again
+            th.time = rh.time = 400000;
+            for (int k = 0; k < 40; ++k)
+            {
+                rb.clear(); track.processBlock (tb, midi); room.processBlock (rb, midi);
+                th.time += 256; rh.time += 256;
+            }
+            check (room.groessteVerspaetung() == 0 && room.roomSyncState.load() == 1, "Hall-Return nach der Spur: sample-genau", room.groessteVerspaetung());
+        }
     }
 
     // 20. the distance is measured in the real room: same percentage, other room -> other metres

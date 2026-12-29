@@ -1980,8 +1980,11 @@ void SpatzelinoStageProcessor::processRoom (juce::AudioBuffer<double>& buffer)
         auto& rs = readState[si];
         const std::uint64_t srcOwner = src.ownerId.load();
         if (srcOwner == 0 || srcOwner == instanceId || ! Shm::isAlive (src) || src.mode.load() != 0)
+        {
+            roomSpaet[(size_t) si].store (0, std::memory_order_relaxed);
             continue;
-        if (rs.owner != srcOwner) { rs = ReadState(); rs.owner = srcOwner; }
+        }
+        if (rs.owner != srcOwner) { rs = ReadState(); rs.owner = srcOwner; roomSpaet[(size_t) si].store (0, std::memory_order_relaxed); }
 
         // distance -> send: dB change proportional to the distance (0 dB = physics: the diffuse
         // reverberant field of a room does not depend on where the source stands)
@@ -2031,6 +2034,7 @@ void SpatzelinoStageProcessor::processRoom (juce::AudioBuffer<double>& buffer)
             }
             base = (double) want - rs.lag;
             if (rs.lag > 0.0) anyLate = true; else anyTimeline = true;
+            roomSpaet[(size_t) si].store ((int) rs.lag, std::memory_order_relaxed);
             rs.resync = true;
         }
         else

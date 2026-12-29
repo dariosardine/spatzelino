@@ -189,6 +189,10 @@ public:
     std::atomic<bool>  roomIsSecondary { false };
     std::atomic<int>   roomLatencyMs { 0 };
     std::atomic<int>   roomSyncState { 0 };   // 0 idle, 1 sample-accurate, 2 free-running, 3 fallback
+    // how late the feed of each track reached this Return at the last playback (samples; 0 = exact).
+    // Cubase only calculates a track before the Return when it knows a connection (a send, on or off).
+    std::array<std::atomic<int>, Shm::maxSlots> roomSpaet {};
+    int groessteVerspaetung() const { int m = 0; for (auto& v : roomSpaet) m = juce::jmax (m, v.load()); return m; }
     std::atomic<int>   currentSampleRate { 0 };
     std::atomic<bool>  isNeutral { false };
     std::atomic<bool>  isPlaying { false };

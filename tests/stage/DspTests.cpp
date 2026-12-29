@@ -1,4 +1,5 @@
 // Offline checks of the audio engine (built only with -DSPATZELINO_TESTS=ON)
+#include "../../plugins/stage/SetupAssistant.h"
 #include "PluginProcessor.h"
 #include "SharedStage.h"
 #include "StageTemplates.h"
@@ -512,7 +513,6 @@ static void newFeatureTests()
 
 #include "FeatureTests.inc"
 #include "PhysicsTests.inc"
-#include "SetupAssistant.h"
 #include "UiTests.inc"
 #include "InstrumentDbTests.inc"
 #include "AutoSetup.h"

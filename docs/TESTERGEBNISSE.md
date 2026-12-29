@@ -104,7 +104,7 @@ Alte Fassung: 10.11.2026 (32 Bit). Gemessen auf Linux und Windows, dazu in Cubas
 
 | Prüfung | Ergebnis |
 |---|---|
-| Eigene Tests | 922 von 922 |
+| Eigene Tests | 925 von 925 |
 | Steinberg-Validator, pluginval Stufe 10 | ohne Fehler |
 | Neutral, 44,1 bis 768 kHz | Bit für Bit gleich, in 32 und 64 Bit |
 | Verzerrung und Rauschen, ganzer Weg | −251 dB (48 kHz), −246 dB (192 kHz), −235 dB (768 kHz) |
@@ -131,6 +131,11 @@ Ziel „höchstens 30 % mehr“ erreicht: im teuersten Fall 16 % mehr. Grund: Be
 
 Dabei gefunden und behoben: Das Fenster war für den Laptop zu hoch. Es passt sich jetzt beim ersten Öffnen an und merkt
 sich seine Größe.
+
+Wichtig für den Hall: Ohne Verbindung im Mixer berechnet Cubase den Hall-Kanal vor den Spuren, der Hall kommt dann zu
+spät. Mehr Sync-Puffer hilft nicht. Abhilfe: in Cubase bei jeder Spur einen Send auf den Hall-Kanal anlegen und
+ausgeschaltet lassen. Danach zeigt Stage „sample-genau“ (geprüft mit 5 Spuren). Stage misst die Verspätung jetzt, meldet
+sie unter „Prüfen“ und erklärt die Abhilfe im Assistenten.
 
 Fehlalarm: Reiter und Auswahlfelder rechts im Fenster schienen tot. Ursache war ein unsichtbares Fenster rechts auf dem
 Bildschirm (Fernsteuerung), nicht das Plugin. Weiter links geht alles.

@@ -3267,7 +3267,7 @@ void SpatzelinoStageEditor::updateVisibility()
             break;
         case Page::sync:
             showC ({ &syncBuffer }); showK ({ &syncOffset });
-            hintText = T ("Sample-genaue Synchronisation über die Song-Position – unabhängig von ASIO-Guard und auch über Programmgrenzen hinweg. "
+            hintText = T ("Der Hall folgt der Song-Position sample-genau, wenn Cubase die Spuren zuerst berechnet. Dafür in Cubase bei jeder Spur einen Send auf diesen Kanal anlegen und ausgeschaltet lassen. "
                           "Die Latenz ist mindestens ein Audio-Block.");
             break;
         case Page::returnExtras:
@@ -3685,7 +3685,8 @@ void SpatzelinoStageEditor::timerCallback()
         {
             static const char* syncText[] = { "wartet auf Signal", "sample-genau", "frei laufend (gestoppt)", "Ausweichmodus" };
             text = T ("Hall-Return ") + Shm::busLabel (b) + T (" – ") + juce::String (proc.roomConnectedTracks.load()) + T (" Spur(en) | Sync: ")
-                 + T (syncText[juce::jlimit (0, 3, proc.roomSyncState.load())]) + " | Latenz " + juce::String (proc.roomLatencyMs.load()) + " ms";
+                 + (proc.roomSyncState.load() == 3 ? T ("Hall ") + num (1000.0 * proc.groessteVerspaetung() / juce::jmax (1, rate), 0) + T (" ms zu spät, siehe „Prüfen“")
+                                                   : T (syncText[juce::jlimit (0, 3, proc.roomSyncState.load())])) + " | Latenz " + juce::String (proc.roomLatencyMs.load()) + " ms";
         }
         {
             // physics of the room: reverberation time (Sabine) and critical distance r_H = 0.057 sqrt(V / T)
