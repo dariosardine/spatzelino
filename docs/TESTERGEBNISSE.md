@@ -58,7 +58,7 @@ Gefunden und behoben: Hinweise schon während des Lernens; Status sprang nach de
 
 ## Spatzelino Messen (29.12.2026)
 
-**Testprogramm:** 192 Prüfungen, 0 Fehler. Dazu ein Lauf mit Fadenprüfung (ThreadSanitizer, 0 Befunde) und einer mit Speicherprüfung (AddressSanitizer, 0 Befunde).
+**Testprogramm:** 193 Prüfungen, 0 Fehler. Dazu ein Lauf mit Fadenprüfung (ThreadSanitizer, 0 Befunde) und einer mit Speicherprüfung (AddressSanitizer, 0 Befunde).
 
 | Prüfung | Ergebnis |
 |---|---|

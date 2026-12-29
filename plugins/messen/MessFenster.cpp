@@ -61,7 +61,8 @@ MessFenster::MessFenster (MessProzessor& pr) : AudioProcessorEditor (pr), p (pr)
     knopf (halten, "Anhalten", "Hält die Messung an, der Ton läuft weiter", [this] { p.setze ("haelt", halten.getToggleState() ? 1 : 0); }); halten.setClickingTogglesState (true); halten.setToggleState (p.zahl ("haelt", 0) > 0.5, juce::dontSendNotification);
     knopf (neu, "Neu messen", "Setzt die laufende Messung zurück. Rechts daneben unter „Mehr“ löschst du auch die Messung des Songs.", [this] { p.ruecksetzen(); for (int c = 0; c < 2; ++c) b.halt[c] = b.haltTp[c] = 0; });
     knopf (mehr, "Mehr", "Bericht speichern, Werte kopieren, zweites Fenster, Einstellungen", [this] { mehrMenue(); });
-    addAndMakeVisible (seiten); setResizable (true, true); setResizeLimits (820, 520, 4000, 2600); int w = p.fensterB, h = p.fensterH; if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) { w = juce::jmin (w, (int) (0.95 * d->userBounds.getWidth())); h = juce::jmin (h, (int) (0.86 * d->userBounds.getHeight())); }
+    addAndMakeVisible (seiten); int w = p.fensterB, h = p.fensterH;       // read first: setResizeLimits already resizes to the minimum
+    setResizable (true, true); setResizeLimits (820, 520, 4000, 2600); if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) { w = juce::jmin (w, (int) (0.95 * d->userBounds.getWidth())); h = juce::jmin (h, (int) (0.86 * d->userBounds.getHeight())); }
     lies (true); zeige ((int) p.zahl ("seite", 0)); setSize (juce::jmax (820, w), juce::jmax (520, h)); startTimerHz (30);
 }
 MessFenster::~MessFenster() { stopTimer(); zweites.reset(); if (--p.fenster == 0) { p.hoeren = MessProzessor::normal; p.blind.laeuft = false; const std::lock_guard sl (p.kern.schloss); p.kern.wirdGezeigt = false; } tips.setLookAndFeel (nullptr); setLookAndFeel (nullptr); }
