@@ -145,7 +145,7 @@ const Instrument* erkenne (const juce::String& spurname)
 
 juce::String paarPartner (const juce::String& name, const juce::StringArray& alle)
 {
-    static const std::pair<const char*, const char*> paare[] = { { " l ", " r " }, { " left ", " right " }, { " links ", " rechts " }, { " li ", " re " }, { " 1 ", " 2 " }, { " in ", " out " }, { " top ", " bottom " }, { " top ", " bot " } };
+    static const std::pair<const char*, const char*> paare[] = { { " l ", " r " }, { " left ", " right " }, { " links ", " rechts " }, { " li ", " re " } };     // kick in and out or snare top and bottom are no stereo pair
     const auto n = norm (name);
     for (auto& [a, b] : paare)
         for (int i = 0; i < 2; ++i)

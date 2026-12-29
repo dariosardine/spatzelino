@@ -749,7 +749,7 @@ juce::String LevelProzessor::warnung (const Pegel::Ergebnis& e) const
     if (e.uebersteuert) return U8 ("übersteuert an ") + juce::String (e.uebersteuertStellen) + " Stellen";
     if (e.amAnschlag) return U8 ("mehr als 48 dB nötig");
     if (e.einzelneSpitze) return U8 ("einzelne Spitze bei ") + juce::String ((int) e.spitzeBei / 60) + ":" + juce::String ((int) e.spitzeBei % 60).paddedLeft ('0', 2) + " bremst um " + db (e.ohneSpitze - e.gain) + " dB";
-    if (e.spitzeBremst) return U8 ("Spitzen-Schutz: ") + db (e.fehltZumZiel) + " dB unter dem Ziel";
+    if (e.spitzeBremst && e.fehltZumZiel > 3 && (int) wert ("messart") != 2) return U8 ("Spitzen-Schutz: ") + db (e.fehltZumZiel) + " dB unter dem Ziel";
     if (e.gleichspannung) return "Gleichspannung " + db (e.gleichspannungDb) + " dBFS";
     if (e.rauscht) return "Rauschen in Pausen " + db (e.grundrauschen) + " dBFS";
     if (e.zuLeise) return "sehr leise aufgenommen";

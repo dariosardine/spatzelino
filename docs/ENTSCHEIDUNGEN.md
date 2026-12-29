@@ -9,3 +9,7 @@
 **28.12.2026: Reihenfolge in der Insert-Kette wird gemessen, nicht erfragt.** VST3 meldet sie nicht. Jede Instanz zählt, wer auf ihrem Kanal dieselbe Projektposition schon gerechnet hat. Nur bei laufendem Projekt.
 
 **28.12.2026: gemeinsamer Speicher enthält nur Anzeigedaten.** Er verändert nie den Klang.
+
+**29.12.2026: Pre-Gain in Cubase automatisch setzen ist möglich, aber nicht gebaut.** Die MIDI-Remote-Schnittstelle von Cubase kennt den Pre-Gain eines Kanals (`mPreFilter.mGain`). Ein Plugin erreicht sie nur über einen MIDI-Anschluss, unter Windows also über einen virtuellen MIDI-Treiber als Zusatzprogramm. Dazu käme die Zuordnung der Kanäle über Bänke. Der Pre-Gain-Modus zeigt deshalb weiter den Wert zum Eintragen.
+
+**29.12.2026: nur echte Stereopaare werden vorgeschlagen** (L/R, links/rechts). Kick In und Out oder Snare oben und unten bleiben einzeln, koppeln geht von Hand.
