@@ -12,7 +12,7 @@ const std::vector<Seiten::Seite>& Seiten::alle()
         { "Referenz", { { "referenz", 0, 0, 6.5f, 6.5f }, { "richtung", 6.5f, 0, 5.5f, 6.5f }, { "spektrum", 0, 6.5f, 7, 5.5f }, { "staende", 7, 6.5f, 5, 5.5f } } },
         { "Spuren", { { "spuren", 0, 0, 7.5f, 6.5f }, { "balance", 7.5f, 0, 4.5f, 6.5f }, { "verdeckt", 0, 6.5f, 6, 5.5f }, { "kette", 6, 6.5f, 6, 5.5f } } },
         { "Ton und Takt", { { "stimm", 0, 0, 3.5f, 5.5f }, { "tonart", 3.5f, 0, 4.5f, 5.5f }, { "klang", 8, 0, 4, 5.5f }, { "schlaege", 0, 5.5f, 4.5f, 6.5f }, { "timing", 4.5f, 5.5f, 7.5f, 3.25f }, { "stimmung", 4.5f, 8.75f, 7.5f, 3.25f } } },
-        { "Analyse", { { "analyse", 0, 0, 7, 12 }, { "spektrogramm", 7, 0, 5, 7 }, { "verlauf", 7, 7, 5, 5 } } },
+        { "Analyse", { { "analyse", 0, 0, 7, 12 }, { "spektrogramm", 7, 0, 5, 6 }, { "datei", 7, 6, 5, 6 } } },
         { "Prüfen", { { "pruefung", 0, 0, 5, 7.5f }, { "datei", 5, 0, 7, 7.5f }, { "fehler", 0, 7.5f, 5, 4.5f }, { "technik", 5, 7.5f, 7, 4.5f } } },
         { "Eigene", {} } };
     return s;
@@ -56,7 +56,7 @@ struct MessFenster::Zweites : juce::DocumentWindow
 MessFenster::MessFenster (MessProzessor& pr) : AudioProcessorEditor (pr), p (pr), seiten (pr, b, false)
 {
     setLookAndFeel (&shared()); tips.setLookAndFeel (&shared()); ++p.fenster; { const std::lock_guard sl (p.kern.schloss); p.kern.wirdGezeigt = true; }
-    int i = 0; for (auto& s : Seiten::alle()) { auto k = std::make_unique<juce::TextButton> (U8 (s.name)); k->setRadioGroupId (77, juce::dontSendNotification); k->setClickingTogglesState (true); k->setWantsKeyboardFocus (false); k->onClick = [this, i] { zeige (i); }; addAndMakeVisible (*k); reiter.push_back (std::move (k)); ++i; }
+    int i = 0; for (auto& s : Seiten::alle()) { auto k = std::make_unique<juce::TextButton> (U8 (s.name)); k->setWantsKeyboardFocus (false); k->onClick = [this, i] { zeige (i); }; addAndMakeVisible (*k); reiter.push_back (std::move (k)); ++i; }
     knopf (hoeren, U8 ("Hören"), "Mono, Mitte, Seite, ein Kanal oder ein Frequenzbereich. Das ändert, was du hörst, aber nie den Export.", [this] { hoerMenue(); });
     knopf (halten, "Anhalten", "Hält die Messung an, der Ton läuft weiter", [this] { p.setze ("haelt", halten.getToggleState() ? 1 : 0); }); halten.setClickingTogglesState (true); halten.setToggleState (p.zahl ("haelt", 0) > 0.5, juce::dontSendNotification);
     knopf (neu, "Neu messen", "Setzt die laufende Messung zurück. Rechts daneben unter „Mehr“ löschst du auch die Messung des Songs.", [this] { p.ruecksetzen(); for (int c = 0; c < 2; ++c) b.halt[c] = b.haltTp[c] = 0; });
@@ -66,7 +66,7 @@ MessFenster::MessFenster (MessProzessor& pr) : AudioProcessorEditor (pr), p (pr)
 }
 MessFenster::~MessFenster() { stopTimer(); zweites.reset(); if (--p.fenster == 0) { p.hoeren = MessProzessor::normal; p.blind.laeuft = false; const std::lock_guard sl (p.kern.schloss); p.kern.wirdGezeigt = false; } tips.setLookAndFeel (nullptr); setLookAndFeel (nullptr); }
 void MessFenster::knopf (juce::TextButton& k, const juce::String& t, const char* h, std::function<void()> f) { k.setButtonText (t); k.setTooltip (U8 (h)); k.setWantsKeyboardFocus (false); k.setMouseClickGrabsKeyboardFocus (false); k.onClick = std::move (f); addAndMakeVisible (k); }
-void MessFenster::zeige (int s) { seiten.zeige (s); reiter[(size_t) seiten.seite()]->setToggleState (true, juce::dontSendNotification); if ((int) p.zahl ("seite", 0) != seiten.seite()) p.setze ("seite", seiten.seite()); }
+void MessFenster::zeige (int s) { seiten.zeige (s); for (int i = 0; i < (int) reiter.size(); ++i) reiter[(size_t) i]->setToggleState (i == seiten.seite(), juce::dontSendNotification); if ((int) p.zahl ("seite", 0) != seiten.seite()) p.setze ("seite", seiten.seite()); }
 void MessFenster::resized()
 {
     auto r = getLocalBounds().reduced (10, 8); auto o = r.removeFromTop (30); mehr.setBounds (o.removeFromRight (62)); o.removeFromRight (6); neu.setBounds (o.removeFromRight (98)); o.removeFromRight (6); halten.setBounds (o.removeFromRight (80)); o.removeFromRight (6); hoeren.setBounds (o.removeFromRight (120)); r.removeFromTop (5); auto t = r.removeFromTop (28); const int bw = juce::jmin (112, t.getWidth() / (int) reiter.size()); for (auto& k : reiter) k->setBounds (t.removeFromLeft (bw).reduced (2, 0)); r.removeFromTop (5); r.removeFromBottom (20); seiten.setBounds (r);

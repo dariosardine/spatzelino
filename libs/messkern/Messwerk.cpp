@@ -117,10 +117,10 @@ void Messwerk::vergissSong() { const std::lock_guard sl (schloss); song.clear();
 void Messwerk::neuerOrt()
 {
     for (int c = 0; c < 2; ++c) { k1[c].leer(); k2[c].leer(); wt[c].leer(); wh[c].leer(); tpr[c].leer(); clipLauf[c] = 0; sq[c] = 0; for (auto& a : alt[c]) a = 0; }
-    fuerKarte.leer(); fuerBild.leer(); akt = {}; sk = slr = 0; gezaehlt = 0; zelleNr = -1; wNr = -1; wGez = 0; nullLauf = 0; zeitSamples = 0; umgebung = 0;
+    fuerKarte.leer(); fuerBild.leer(); akt = {}; sk = slr = 0; gezaehlt = 0; zelleNr = -1; wNr = -1; wGez = 0; nullLauf = 0; zeitSamples = 0; for (auto& q : knack) q = {};
     std::fill (std::begin (kGew), std::end (kGew), 0.0); std::fill (std::begin (kb), std::end (kb), 0.0); std::fill (std::begin (ks), std::end (ks), 0.0);
     for (auto& p : kp) p[0] = p[1] = p[2] = 0;
-    std::fill (std::begin (chromaSumme), std::end (chromaSumme), 0.0); kandidat = -1; flussReihe.fill (0);
+    std::fill (std::begin (chromaSumme), std::end (chromaSumme), 0.0); flussReihe.fill (0);
 }
 void Messwerk::melde (Fehler f, double t, float w) { if (ereignisse.size() < 5000) ereignisse.push_back ({ f, t, w }); }
 void Messwerk::hoere (float* l, float* r, int n) const
@@ -176,14 +176,18 @@ void Messwerk::verarbeite (const Stueck& st)
             const float y = x[c][i]; still = still && y == 0;
             if (std::abs (y) >= 0.99997f) { if (++clipLauf[c] == 3) { ++akt.clips; if (ereignisse.empty() || ereignisse.back().art != Fehler::clip || t - ereignisse.back().t > 0.05) melde (Fehler::clip, t, 3); else ++ereignisse.back().wert; } }
             else clipLauf[c] = 0;
-            // a click: the curvature jumps far above everything in the last few milliseconds and is over at once
-            const double kr = std::abs ((double) y - 3.0 * alt[c][0] + 3.0 * alt[c][1] - alt[c][2]);
-            if (zeitSamples + i > (std::int64_t) (0.05 * rate) && st.pos + i > knackSperre && kr > 0.02 && kr > 25 * umgebung) { kandidat = st.pos + i; kandidatWert = (float) kr; kandidatUmgebung = umgebung; knackSperre = st.pos + i + (std::int64_t) (0.02 * rate); }
-            if (kandidat < 0 || st.pos + i > kandidat + 8) umgebung += (kr - umgebung) / (0.004 * rate);       // the click itself does not count
+            // a click: for a moment the curvature is 30 times higher than just before and just after. Attacks go on, a click is over at once.
+            // Checked with 40 songs: hardly any false alarm in finished music, and hard cuts in single tracks are found.
+            const double kr = std::abs ((double) y - 3.0 * alt[c][0] + 3.0 * alt[c][1] - alt[c][2]); auto& q = knack[c]; const auto hier = st.pos + i; const int ab = std::max (8, (int) (0.00018 * rate)), n1 = (int) (0.0009 * rate), n2 = (int) (0.002 * rate);
+            if (q.bei >= 0)
+            {
+                const auto d = hier - q.bei; if (d < 0 || d > n2 + ab + 2) q.bei = -1; else if (d < ab) q.wert = std::max (q.wert, kr);
+                else { q.summe += kr; if (d == ab + n1) q.nah = q.summe / n1; if (d == ab + n2) { if (hier > knackSperre && q.wert > 30 * std::max (q.nah, q.summe / n2)) { melde (Fehler::knackser, (double) q.bei / rate, (float) dbA (q.wert)); knackSperre = hier + (std::int64_t) (0.02 * rate); } q.bei = -1; } }
+            }
+            else if (kr > 0.02 && kr > 30 * std::max (q.lang, q.kurz) && hier > knackSperre && zeitSamples + i > (std::int64_t) (0.05 * rate)) { q.bei = hier; q.wert = kr; q.summe = q.nah = 0; }
+            if (q.bei < 0 || hier - q.bei >= ab) { q.lang += (kr - q.lang) / (0.004 * rate); q.kurz += (kr - q.kurz) / (0.0006 * rate); }       // the click itself does not count
             alt[c][2] = alt[c][1]; alt[c][1] = alt[c][0]; alt[c][0] = y;
         }
-        // real attacks go on, a click is over after a few samples
-        if (kandidat >= 0 && st.pos + i == kandidat + (std::int64_t) (0.003 * rate)) { if (umgebung < std::max (kandidatUmgebung * 6, 0.004)) melde (Fehler::knackser, (double) kandidat / rate, (float) dbA (kandidatWert)); kandidat = -1; }
         if (still) { if (nullLauf == 0) vorNull = std::max (mitte300[0], mitte300[1]); ++nullLauf; ++digitalStill; }
         else
         {

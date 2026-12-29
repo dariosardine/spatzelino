@@ -397,7 +397,7 @@ std::vector<Hinweis> pruefe (const PruefDaten& d)
     if (clip > 0) neu (3, "Übersteuert", std::to_string (clip) + (clip == 1 ? " Stelle" : " Stellen") + " mit abgeschnittenen Spitzen.", "Pegel vor dieser Stelle senken. Schon übersteuerte Aufnahmen reparieren oder neu aufnehmen.", tClip);
     if (tp > 0 && d.summe) neu (w.spitze() > 0 ? 3 : 2, "True Peak zu hoch", "Höchste Spitze " + z (w.spitze()) + " dBTP, Grenze " + z (d.tpGrenze) + ".", (d.fertig ? "Ausgang des Limiters um " : "Summe um ") + z (w.spitze() - d.tpGrenze + 0.05) + " dB senken.", tTp);
     if (aus > 0) neu (3, "Aussetzer", std::to_string (aus) + (aus == 1 ? " kurze Lücke" : " kurze Lücken") + " mitten im Ton.", "Stelle ansehen. Oft ein harter Schnitt oder ein überlasteter Computer.", tAus);
-    if (knack > 0) neu (knack > 3 ? 3 : 2, "Knackser", std::to_string (knack) + (knack == 1 ? " Verdacht." : " Verdachtsfälle."), "Schnitte an diesen Stellen mit kurzen Crossfades versehen.", tKnack);
+    if (knack > 0) neu (2, "Knackser", std::to_string (knack) + (knack == 1 ? " Verdacht." : " Verdachtsfälle."), "Hör die Stellen in der Fehlerliste kurz an. Ist es ein Schnitt, hilft ein kurzer Crossfade.", tKnack);
     if (std::abs (d.gleichspannung) > 0.001) neu (2, "Gleichspannung", "Die Mitte liegt bei " + z (dbA (std::abs (d.gleichspannung))) + " dBFS statt bei null.", "Einen Low-Cut bei 20 Hz auf die Spur setzen.");
     if (d.brummen > 0) neu (2, "Netzbrummen", "Töne bei " + z (d.brummen, 0) + " Hz und Vielfachen, " + z (d.brummDb, 0) + " dB über der Umgebung.", "Kabel und Netzteile prüfen, sonst mit RX De-hum reparieren.");
     if (d.summe)

@@ -134,14 +134,14 @@ private:
     Kurz akt; double sk = 0, sq[2] {}, slr = 0; int gezaehlt = 0; std::int64_t erwartet = -1, zelleNr = -1; int soll = 4800;
     std::int64_t zeitSamples = 0;                      // samples since the last jump
     int wGez = 0, wSoll = 480; std::int64_t wNr = -1; float wMin = 0, wMax = 0; double wE[3] {};
-    float alt[2][3] {}; int clipLauf[2] {}, nullLauf = 0; double umgebung = 0; std::int64_t knackSperre = 0;
+    float alt[2][3] {}; int clipLauf[2] {}, nullLauf = 0; std::int64_t knackSperre = 0; struct Knack { double lang = 0, kurz = 0, wert = 0, summe = 0, nah = 0; std::int64_t bei = -1; } knack[2];
     Spektrum fuerKarte, fuerBild; bool gleicheAufloesung = true;
     double kb[baender] {}, ks[baender] {}, kl[baender] {}, kp[8][3] {}; double kGew[baender] {}, kgP[8] {}, chromaSumme[12] {};
     std::vector<double> flussAlt; std::array<double, 64> flussReihe {}; int flussPos = 0; std::int64_t letzterAnschlag = -1000000;
     std::vector<float> puffer; 
     std::array<double, 30> tpReihe {}; int tpReihePos = 0;
     double dc[2] {}, korrS[3] {}; bool liefVorher = false, zelleVoll = false;
-    std::int64_t kandidat = -1, rohPosJetzt = 0, posJetzt = 0, stueckPos = 0; float kandidatWert = 0; double lautestes = nichts; double kandidatUmgebung = 0, vorNull = 0;
+    std::int64_t rohPosJetzt = 0, posJetzt = 0, stueckPos = 0; double lautestes = nichts; double vorNull = 0;
     Spektrum::Bild zwischen; std::uint32_t bildZaehler = 0; std::array<float, spalten> ruheLauf {};
     void noten (const Spektrum::Teil&);
 };

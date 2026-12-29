@@ -6,7 +6,7 @@ namespace Zeichne
 {
 juce::String db (double v, int st, bool vz)
 {
-    if (v <= -190 || ! std::isfinite (v)) return U8 ("–");
+    if (v <= -145 || ! std::isfinite (v)) return U8 ("–");
     auto s = (st <= 0 ? juce::String (juce::roundToInt (std::abs (v))) : juce::String (std::abs (v), st)).replaceCharacter ('.', ','); const bool null = s.containsOnly ("0,"); return (v < 0 && ! null ? U8 ("−") : vz && ! null ? juce::String ("+") : juce::String()) + s;
 }
 juce::String zeit (double s, bool zehntel) { const int m = (int) (s / 60); const double r = s - m * 60; return juce::String (m) + ":" + (zehntel ? juce::String (r, 1).paddedLeft ('0', 4).replaceCharacter ('.', ',') : juce::String ((int) r).paddedLeft ('0', 2)); }
