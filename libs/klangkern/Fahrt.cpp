@@ -377,6 +377,10 @@ Fahrt berechne (const Analyse& a, const FahrtVorgaben& v)
         const auto bei = [&] (double t) { double q = 0, k = 0; for (int i = (int) t - 2; i <= (int) t + 2; ++i) if (i >= 0 && i < (int) v.musik.size() && v.musik[(size_t) i] > -80) { q += v.musik[(size_t) i]; ++k; } return k > 0 ? q / k : -200.0; };
         for (auto& x : e) { x.musik = bei (0.5 * sek (x.von + x.bis)); if (x.musik > -80) { m += x.musik * (x.bis - x.von); w += x.bis - x.von; } }
         for (auto& x : e) x.musik = w > 0 && x.musik > -80 && ! x.gewollt ? std::clamp ((x.musik - m / w) * v.musikStaerke, -v.musikGrenze, v.musikGrenze) : 0.0;
+        // here too: louder, but never above the highest peak the track had before
+        const auto spitze = [&] (const E& x) { double q = -200; for (int i = std::max (0, x.von - 2); i < std::min (n, x.bis + 2); ++i) q = std::max (q, (double) a.spitze[(size_t) i]); return q; };
+        double hoechste = -200; for (auto& x : e) hoechste = std::max (hoechste, spitze (x));
+        for (auto& x : e) if (x.musik > 0) x.musik = std::min (x.musik, std::max (0.0, hoechste - spitze (x) - x.ride));
     }
     else for (auto& x : e) x.musik = 0;
     // closeness: range below 200 Hz against everything above. A low note has more of it by nature, so the pitch is taken out first.
