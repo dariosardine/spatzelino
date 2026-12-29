@@ -96,4 +96,4 @@ Gefunden und behoben: Referenzen und Mixstände verloren beim Laden ihr Spektrum
 | Fader aus dem Klang, 10 Zufallsmischungen aus einem echten Song, teils mit Kompression, teils mit fehlenden Spuren | 23 von 93 Werten als sicher gezeigt, alle 23 auf 1,3 dB richtig |
 | Dasselbe mit einer Live-Aufnahme voller Übersprechen (6 Mischungen) | 10 von 98 als sicher gezeigt, 8 davon richtig, 2 bis 7,5 dB daneben, beide bei fehlenden Spuren |
 | Tempoverlauf | überall 128,0 BPM, wo er etwas zeigt; bei Gesang und Bandaufnahme meist leer |
-| Schnitte | auf 25 Einzelspuren des Songs höchstens 3 Meldungen je Spur, vorher bis 73 |
+| Schnitte | auf 24 Einzelspuren des Songs höchstens 3 Meldungen je Spur, vorher bis 73 |
