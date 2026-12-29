@@ -41,7 +41,7 @@ void Seiten::baueFrei()
 void Seiten::resized()
 {
     const auto a = getLocalBounds().toFloat(); if (a.isEmpty()) return;
-    for (size_t i = 0; i < l.size(); ++i) { const bool da = gross == nullptr || gross == l[i].get(); l[i]->setVisible (da); if (da) { const auto q = gross != nullptr ? a : juce::Rectangle<float> (a.getX() + r[i].getX() * a.getWidth(), a.getY() + r[i].getY() * a.getHeight(), r[i].getWidth() * a.getWidth(), r[i].getHeight() * a.getHeight()); l[i]->setBounds (q.reduced (4).toNearestInt()); } if (i < tausch.size()) { tausch[i]->setVisible (da); tausch[i]->setBounds (l[i]->getX() + l[i]->titelBreite() + 20, l[i]->getY() + 8, 26, 19); tausch[i]->toFront (false); } }
+    for (size_t i = 0; i < l.size(); ++i) { const bool da = gross == nullptr || gross == l[i].get(); l[i]->setVisible (da); if (da) { const auto q = gross != nullptr ? a : juce::Rectangle<float> (a.getX() + r[i].getX() * a.getWidth(), a.getY() + r[i].getY() * a.getHeight(), r[i].getWidth() * a.getWidth(), r[i].getHeight() * a.getHeight()); l[i]->setBounds (q.reduced (4).toNearestInt()); } if (i < tausch.size()) { tausch[i]->setVisible (da); tausch[i]->setBounds (l[i]->getX() + (l[i]->titelWeg ? 8 : l[i]->titelBreite() + 20), l[i]->getY() + 8, 26, 19); tausch[i]->toFront (false); } }
 }
 void Seiten::bildNeu() { for (auto& a : l) if (a->isVisible()) a->neu(); }
 int Seiten::brauchtRoh() const { int n = 0; for (auto& a : l) if (a->isVisible()) n = juce::jmax (n, a->brauchtRoh()); return n; }

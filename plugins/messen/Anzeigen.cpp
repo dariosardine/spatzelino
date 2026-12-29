@@ -33,7 +33,7 @@ static juce::String gross_ (const juce::String&);
 void Anzeige::paint (juce::Graphics& g)
 {
     card (g, getLocalBounds().toFloat().reduced (0.5f)); int rechts = 0; for (auto& k : knoepfe) if (k->isVisible()) rechts += k->getWidth() + 5;
-    text (g, gross_ (titel), R (13, 9, (float) juce::jmax (40, getWidth() - rechts - 26), 18), 11.5f, C::muted, 1);
+    if (! titelWeg) text (g, gross_ (titel), R (13, 9, (float) juce::jmax (40, getWidth() - rechts - 26), 18), 11.5f, C::muted, 1);
     const auto r = innen(); if (r.getWidth() > 30 && r.getHeight() > 20) { juce::Graphics::ScopedSaveState st (g); g.reduceClipRegion (getLocalBounds().reduced (2)); male (g, r); }
 }
 juce::TextButton& Anzeige::knopf (const juce::String& t, const char* h, std::function<void()> f)
@@ -54,9 +54,10 @@ juce::TextButton& Anzeige::wahl (const char* i, juce::StringArray n, const char*
 static juce::String gross_ (const juce::String& t) { return t.toUpperCase().replace (U8 ("ä"), U8 ("Ä")).replace (U8 ("ö"), U8 ("Ö")).replace (U8 ("ü"), U8 ("Ü")); }
 int Anzeige::titelBreite() const { return (int) juce::GlyphArrangement::getStringWidth (font (11.5f, 1), gross_ (titel)); }
 void Anzeige::legeKnoepfe()
-{
-    int x = getWidth() - 9; const int links = 20 + titelBreite() + platzImTitel;
-    for (auto it = knoepfe.rbegin(); it != knoepfe.rend(); ++it) { auto& k = **it; if (k.getProperties().contains ("weg")) { k.setVisible (false); continue; } const int w = juce::jmax (30, (int) juce::GlyphArrangement::getStringWidth (font (11.0f, 1), k.getButtonText()) + 16); x -= w; k.setBounds (x, 7, w, 21); k.setVisible (x > links || it == knoepfe.rbegin()); x -= 5; }
+{   // If title and buttons do not fit side by side, the title gives way. Only then the left buttons.
+    const auto breite = [] (juce::TextButton& k) { return juce::jmax (30, (int) juce::GlyphArrangement::getStringWidth (font (11.0f, 1), k.getButtonText()) + 16); };
+    int x = getWidth() - 9, summe = 0; for (auto& k : knoepfe) if (! k->getProperties().contains ("weg")) summe += breite (*k) + 5; titelWeg = summe > 0 && summe + 24 + titelBreite() + platzImTitel > getWidth(); const int links = titelWeg ? 8 + platzImTitel : 0;
+    for (auto it = knoepfe.rbegin(); it != knoepfe.rend(); ++it) { auto& k = **it; if (k.getProperties().contains ("weg")) { k.setVisible (false); continue; } const int w = breite (k); x -= w; k.setBounds (x, 7, w, 21); k.setVisible (x >= links || it == knoepfe.rbegin()); x -= 5; }
 }
 
 namespace

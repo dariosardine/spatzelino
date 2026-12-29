@@ -44,7 +44,7 @@ public:
     virtual int brauchtRoh() const { return 0; } // samples per frame
     juce::Rectangle<float> innen() const { return getLocalBounds().toFloat().reduced (12, 10).withTrimmedTop (24); }
     void mouseDoubleClick (const juce::MouseEvent& e) override { if (e.y < 34 && gross) gross (this); }
-    std::function<void (Anzeige*)> gross; juce::String id; int platzImTitel = 0;     // room for a button of the page right after the title
+    std::function<void (Anzeige*)> gross; juce::String id; bool titelWeg = false; int platzImTitel = 0;     // room for a button of the page right after the title
     int titelBreite() const;
 protected:
     juce::TextButton& knopf (const juce::String& t, const char* h, std::function<void()> f);          // small button in the title row
