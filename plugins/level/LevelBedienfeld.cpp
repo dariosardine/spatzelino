@@ -87,13 +87,15 @@ LevelBedienfeld::LevelBedienfeld (LevelProzessor& pr) : AudioProcessorEditor (pr
     knopf (sperre, "Sperren", "Schützt alle Regler und den Gain vor versehentlichen Änderungen. Automation aus Cubase wirkt weiter.", [this] { p.setzeSperre (sperre.getToggleState()); }); sperre.setClickingTogglesState (true);
     knopf (mehr, "Mehr", "Zurücksetzen, Rolle, Referenz und Fenstergröße", [this] { mehrMenue(); });
     knopf (ab, "A", "Zwei Speicherplätze zum Vergleichen. Klick wechselt zwischen A und B. Beim ersten Wechsel startet B als Kopie von A.", [this] { p.wechsleAB(); });
-    knopf (vorlage, "Kein Preset", "Ein Preset füllt nur die Regler aus, der Klang ändert sich erst mit „Anwenden“. Danach bleibt alles frei einstellbar.", [this] { vorlagenMenue(); });
+    knopf (vorlage, "Kein Preset", "Ein Preset füllt nur die Regler aus, der Gain bleibt. Vor dem ersten „Anwenden“ ändert sich am Klang nichts. Läuft schon eine Kurve, gelten neue Ride- und Pausenwerte sofort.", [this] { vorlagenMenue(); });
     knopf (vorschlag, "", "Am Spurnamen erkannt. Ein Klick lädt das Preset.", [this] { if (auto* i = Vorlagen::erkenne (p.spurname())) { juce::String g; for (auto* q : Verbund::alle()) if (q->genreId().isNotEmpty()) g = q->genreId(); p.ladeVorlage (i->id, g); } });
     knopf (alleSpuren, "Alle Spuren", "Übersicht aller Spuren mit Spatzelino Level: gemeinsam lernen, anwenden, koppeln, Bericht.", [this] { zeigeAlleSpuren (! alle); });
     static const char* rn[] = { "Ride", "Pausen", "Messung", "Vergleich", "Extras" };
     for (int i = 0; i < 5; ++i) knopf (reiter[i], U8 (rn[i]), "", [this, i] { zeigeReiter (i); });
     knopf (hoerDiff, U8 ("Differenz hören"), "Du hörst nur das, was das Plugin verändert. Wird nie gespeichert und nie exportiert.", [this] { p.hoeren = p.hoeren == LevelProzessor::differenz ? LevelProzessor::normal : LevelProzessor::differenz; });
     knopf (hoerVorher, "Vorher, gleich laut", "Du hörst die Spur ohne Ride und Pausen, aber so laut wie das Ergebnis. So täuscht dich die Lautstärke nicht.", [this] { p.vorherFaktor = Pegel::inFaktor (p.lautheitsUnterschied()); p.hoeren = p.hoeren == LevelProzessor::vorherGleichLaut ? LevelProzessor::normal : LevelProzessor::vorherGleichLaut; });
+    knopf (blind, "Blindtest", "Zehn Runden: Du hörst zufällig die Spur mit Plugin oder vorher, beides gleich laut. Du sagst, was es war. So merkst du, ob du den Unterschied wirklich hörst.", [this] { blindtest (-1); });
+    knopf (blindMit, "Mit Plugin", "", [this] { blindtest (1); }); knopf (blindOhne, "Vorher", "", [this] { blindtest (0); });
     knopf (gewollt, "Alles gewollt", "Für Spuren, deren Schwankungen gespielt und gewollt sind: kein Ride und keine Warnung.", [this] { p.bearbeite ([] (auto& b) { b.gewollt = ! b.gewollt; }); });
     knopf (zoomMinus, U8 ("−"), "Herauszoomen", [this] { leiste.zoom (2); }); knopf (zoomPlus, "+", "Hineinzoomen", [this] { leiste.zoom (0.5); }); knopf (zoomAlles, "Ganz", "Ganzen Song zeigen", [this] { leiste.zeigeAlles(); });
 
@@ -102,7 +104,9 @@ LevelBedienfeld::LevelBedienfeld (LevelProzessor& pr) : AudioProcessorEditor (pr
     p.fensterOffen = true;
     setResizable (true, true);
     if (auto* c = getConstrainer()) { c->setFixedAspectRatio ((double) breite / hoehe); c->setMinimumSize (breite * 6 / 10, hoehe * 6 / 10); c->setMaximumSize (breite * 3, hoehe * 3); }
-    const float m = p.fensterMass.load();
+    float m = p.fensterMass.load();
+    if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())        // never larger than the screen
+        m = juce::jmax (0.6f, juce::jmin (m, 0.86f * (float) d->userArea.getHeight() / (float) hoehe, 0.95f * (float) d->userArea.getWidth() / (float) breite));
     zeigeReiter (0);
     setSize (juce::roundToInt (breite * m), juce::roundToInt (hoehe * m));
     startTimerHz (20);
@@ -174,6 +178,7 @@ void LevelBedienfeld::ordneAn()
     setze (vunull, 0, 594); pregain.b.setBounds (gx + 254, 616, 210, 26);
     live.b.setBounds (gx + 4, 364, 130, 28); setze (musik, 0, 456); setze (musikGrenze, 1, 456); setze (bass, 0, 578); setze (bassHz, 1, 578); autoModus.b.setBounds (gx + 4, 682, 150, 26);
     hoerVorher.setBounds (gx + 4, 684, 200, 34); hoerDiff.setBounds (gx + 212, 684, 180, 34);
+    blind.setBounds (gx + 4, 606, 130, 32); blindMit.setBounds (gx + 142, 606, 120, 32); blindOhne.setBounds (gx + 270, 606, 120, 32);
 }
 void LevelBedienfeld::zeigeReiter (int t)
 {
@@ -182,7 +187,7 @@ void LevelBedienfeld::zeigeReiter (int t)
     zeige (0, { &ride.b, &toene.b, &tempoGleich.b, &spanne, &staerke, &weich, &dynamik, &zeitebene, &hoch, &runter, &schutz, &tempoHoch, &tempoRunter, &kSchwelle, &kRatio, &kKnie });
     zeige (1, { &stille.b, &stilleDb, &pauseSchwelle, &pauseKurz, &abstand, &schliessen, &oeffnen, &vorlauf, &nachlauf, &atmer, &atmerEmpf });
     zeige (2, { &messwert.b, &messart.b, &stereo.b, &spitzenAn.b, &lowcutAn.b, &raster.b, &pregain.b, &anteil, &toleranz, &spitzen, &lowcut, &slaute, &vunull });
-    zeige (3, { &hoerVorher, &hoerDiff }); zeige (4, { &live.b, &musik, &musikGrenze, &bass, &bassHz, &autoModus.b });
+    zeige (3, { &hoerVorher, &hoerDiff, &blind, &blindMit, &blindOhne }); if (blindRunde > 0) { blindMit.setVisible (! alle); blindOhne.setVisible (! alle); } zeige (4, { &live.b, &musik, &musikGrenze, &bass, &bassHz, &autoModus.b });
     for (auto* c : std::initializer_list<juce::Component*> { &leiste, &gain, &ziel, &lernen, &abschnitt, &anwenden, &gewollt, &zoomMinus, &zoomPlus, &zoomAlles, &reiter[0], &reiter[1], &reiter[2], &reiter[3], &reiter[4] }) c->setVisible (! alle);
     spuren.setVisible (alle);
     aktualisiere(); inhalt.repaint();
@@ -275,6 +280,29 @@ void LevelBedienfeld::ladeReferenz()
         ich->p.lerneReferenz (w.getResult(), ich->meldung); ich->meldungZeit = 200; ich->aktualisiere();
     });
 }
+double LevelBedienfeld::zufallChance (int richtig, int runden)
+{
+    double s = 0, k = 1;                        // k = runden over i
+    for (int i = 0; i <= runden; ++i) { if (i >= richtig) s += k; k = k * (runden - i) / (i + 1); }
+    return s / std::pow (2.0, runden);
+}
+void LevelBedienfeld::blindtest (int antwort)
+{
+    auto naechste = [this] { blindJetzt = juce::Random::getSystemRandom().nextInt (2); p.vorherFaktor = Pegel::inFaktor (p.lautheitsUnterschied()); p.hoeren = blindJetzt == 1 ? LevelProzessor::normal : LevelProzessor::vorherGleichLaut; };
+    if (antwort < 0)
+    {
+        if (blindRunde > 0) { blindRunde = 0; blindText = "Abgebrochen."; p.hoeren = LevelProzessor::normal; return; }
+        if (p.fahrt() == nullptr) { blindText = U8 ("Erst lernen und anwenden."); return; }
+        blindRunde = 1; blindRichtig = 0; blindText = {}; naechste(); return;
+    }
+    if (blindRunde == 0) return;
+    blindRichtig += antwort == blindJetzt ? 1 : 0;
+    if (++blindRunde <= blindRunden) { naechste(); return; }
+    blindRunde = 0; p.hoeren = LevelProzessor::normal;
+    const double z = zufallChance (blindRichtig, blindRunden);
+    blindText = juce::String (blindRichtig) + " von " + juce::String (blindRunden) + " richtig. " + (z < 0.06 ? U8 ("Du hörst den Unterschied.") : U8 ("Das schafft auch Raten in ") + juce::String (juce::roundToInt (z * 100)) + U8 (" % der Fälle: kein sicherer Unterschied."));
+}
+
 void LevelBedienfeld::mehrMenue()
 {
     juce::PopupMenu m; m.setLookAndFeel (&getLookAndFeel());
@@ -317,6 +345,8 @@ void LevelBedienfeld::aktualisiere()
     alleSpuren.setToggleState (alle, juce::dontSendNotification);
     gewollt.setToggleState (p.bearbeitung()->gewollt, juce::dontSendNotification);
     hoerDiff.setToggleState (p.hoeren == LevelProzessor::differenz, juce::dontSendNotification); hoerVorher.setToggleState (p.hoeren == LevelProzessor::vorherGleichLaut, juce::dontSendNotification);
+    hoerDiff.setEnabled (blindRunde == 0); hoerVorher.setEnabled (blindRunde == 0); if (blindRunde > 0) hoerVorher.setToggleState (false, juce::dontSendNotification);
+    blind.setButtonText (blindRunde > 0 ? "Abbrechen" : "Blindtest"); blindMit.setEnabled (blindRunde > 0); blindOhne.setEnabled (blindRunde > 0);
     vorlage.setButtonText (p.vorlagenName());
     auto* erkannt = p.hatVorlage() ? nullptr : Vorlagen::erkenne (p.spurname());
     vorschlag.setVisible (erkannt != nullptr && ! alle && frei); if (erkannt != nullptr) vorschlag.setButtonText (U8 ("Vorschlag: ") + U8 (erkannt->name).upToFirstOccurrenceOf (",", false, false));
@@ -420,7 +450,8 @@ void LevelBedienfeld::zeichne (juce::Graphics& g)
     auto f = gar == LevelProzessor::Garantie::stumm ? C::warn : C::value;
     auto t = gar == LevelProzessor::Garantie::stumm ? U8 ("Ungültiges Signal am Eingang: stummgeschaltet") : gar == LevelProzessor::Garantie::bitPerfekt ? (p.fahrt() != nullptr && ! p.fahrt()->pausen.empty() && p.wert ("stille") > 0.5 ? U8 ("Bit-perfekt außerhalb der Pausen") : U8 ("Bit-perfekt: Ausgang gleich Eingang"))
            : gar == LevelProzessor::Garantie::verlustfrei ? U8 ("Verlustfrei: keine Rundung, exakt umkehrbar") : U8 ("Genau eine Rundung pro Sample");
-    if (p.hoeren != LevelProzessor::normal) { f = C::amber; t = p.hoeren == LevelProzessor::differenz ? U8 ("Du hörst nur die Differenz") : U8 ("Du hörst die Spur vorher, gleich laut"); }
+    if (blindRunde > 0) { f = C::accent; t = "Blindtest, Runde " + juce::String (blindRunde) + " von " + juce::String (blindRunden); }
+    else if (p.hoeren != LevelProzessor::normal) { f = C::amber; t = p.hoeren == LevelProzessor::differenz ? U8 ("Du hörst nur die Differenz") : U8 ("Du hörst die Spur vorher, gleich laut"); }
     else if (Verbund::zentral() != 0) { f = C::amber; t = U8 ("Zentral abgeschaltet: siehe Alle Spuren"); }
     else if (lage == LevelProzessor::passtNicht) { f = C::warn; t = U8 ("Der Ton passt hier nicht zum Gelernten: nur der feste Gain wirkt"); }
     else if (lage == LevelProzessor::liveWirkt) t = U8 ("Live-Modus regelt");
@@ -514,12 +545,12 @@ void LevelBedienfeld::zeichneAnzeige (juce::Graphics& g)
         g.setColour (C::text); g.setFont (font (12.0f, 1)); g.drawText (zahl <= -99 ? U8 ("–") : db (zahl), links + b + 4, y - 3, 40, 16, juce::Justification::centredRight);
     };
     balken (kAnzeige.getY() + 4, anzeigeEin, "Eingang", juce::jmax (anzeigeEin[0], anzeigeEin[1]));
-    balken (kAnzeige.getY() + 24, anzeigeAus, "Ausgang", halteAus);
+    if (blindRunde == 0) balken (kAnzeige.getY() + 24, anzeigeAus, "Ausgang", halteAus);
     const float zx = xp (p.wert ("ziel")); g.setColour (C::accent); g.fillRect (zx - 0.75f, (float) kAnzeige.getY(), 1.5f, 38.0f);
     g.setFont (font (10.5f)); g.setColour (C::muted);
     for (int d : { -60, -48, -36, -24, -12, 0 }) g.drawText (d == 0 ? "0" : U8 ("−") + juce::String (-d), (int) xp (d) - 16, kAnzeige.getY() + 40, 32, 12, juce::Justification::centred);
     juce::String t; if ((int) p.wert ("messwert") == 1 && anzeigeRms > -90) t = db (anzeigeRms + 3.01 - p.wert ("vunull"), true) + " VU";
-    if (p.lage.load() == LevelProzessor::kurveWirkt) t = p.jetztOffen.load() < 0.5f ? juce::String ("Pause") : "Ride " + db (p.jetztRide.load(), true) + " dB";
+    if (blindRunde == 0 && p.lage.load() == LevelProzessor::kurveWirkt) t = p.jetztOffen.load() < 0.5f ? juce::String ("Pause") : "Ride " + db (p.jetztRide.load(), true) + " dB";
     if (p.gruppe() == 0) { g.setColour (C::text); g.setFont (font (12.0f, 1)); g.drawText (t, kLernen.getRight() - 136, kLernen.getY() + 12, 120, 16, juce::Justification::centredRight); }
 }
 
@@ -547,6 +578,7 @@ void LevelBedienfeld::zeichneVergleich (juce::Graphics& g)
     zeile ("Laute Stellen (RMS)", erg.laut, ergNach.laut, " dBFS", k); zeile ("Leise Stellen (RMS)", erg.leise, ergNach.leise, " dBFS", k); zeile (U8 ("Höchste Spitze"), erg.hoechsteSpitze, ergNach.hoechsteSpitze, " dBFS", k);
     zeile (U8 ("Unterschied der Phrasen"), vorSpanne, nachSpanne, " dB", k); zeile (U8 ("Schwankung am Kompressor"), schwankung.vorher, schwankung.nachher, " dB", k);
     g.setColour (C::muted); g.setFont (font (12.5f));
-    g.drawFittedText (U8 ("„Unterschied der Phrasen“ zeigt, was der Ride verändert. Lautstärke täuscht: Zum Anhören deshalb „Vorher, gleich laut“ benutzen."), x, 560, 440, 40, juce::Justification::topLeft, 3, 1.0f);
+    g.drawFittedText (U8 ("„Unterschied der Phrasen“ zeigt, was der Ride verändert. Lautstärke täuscht: Zum Anhören deshalb „Vorher, gleich laut“ benutzen."), x, 540, 440, 34, juce::Justification::topLeft, 2, 1.0f);
+    g.setColour (C::text); g.setFont (font (13.0f)); g.drawText (blindRunde > 0 ? "Runde " + juce::String (blindRunde) + U8 (": Was hörst du?") : blindText, x, 582, 440, 20, juce::Justification::centredLeft, true);
     g.setColour (C::muted); g.setFont (font (12.0f, 1)); g.drawText (U8 ("ABHÖREN"), x, 660, 200, 16, juce::Justification::centredLeft);
 }

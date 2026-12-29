@@ -35,3 +35,7 @@
 - **Live-Modus** misst 300 ms und regelt in Schritten von 32 Samples. Er kann nicht vorausschauen.
 - **Ride-Automation schreiben** läuft über den Fenster-Thread, etwa 20 Werte pro Sekunde. Das ist gröber als die Kurve im Plugin.
 - **Spurdaten:** Datei je Instanz im Temp-Ordner, für das spätere Dynamik-Plugin. Nur zur Information.
+
+**Ausgleich im Ride (29.12.2026).** Ein Ride senkt laute Stellen und würde die Spur unter ihr Ziel drücken. In der Kurve steckt deshalb eine Konstante, die die lautesten Stellen (Regler „Laute Stellen“) wieder dorthin bringt, wo sie ohne Ride lägen. So bleibt das Ziel richtig, und Ride an und aus sind gleich laut. Die höchste Spitze wächst dadurch nie. „Anheben max.“ kann um diese Konstante überschritten werden.
+
+**Blindtest (29.12.2026).** Zehn Runden, gleich laut, mit Auswertung gegen reines Raten. Anzeigen, die das Ergebnis verraten würden, sind währenddessen aus.

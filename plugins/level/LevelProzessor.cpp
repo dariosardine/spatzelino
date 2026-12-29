@@ -102,7 +102,7 @@ LevelProzessor::LevelProzessor()
     pGain = werte.getRawParameterValue ("gain"); pRaster = werte.getRawParameterValue ("raster"); pBypass = werte.getRawParameterValue ("bypass");
     pRide = werte.getRawParameterValue ("ride"); pStille = werte.getRawParameterValue ("stille");
     for (auto* id : { "spanne", "hoch", "runter", "zeitebene", "tempoHoch", "tempoRunter", "tempoGleich", "dynamik", "schutz", "toene", "staerke", "weich", "atmer", "atmerEmpf",
-                      "stilleDb", "pauseSchwelle", "pauseKurz", "schliessen", "oeffnen", "vorlauf", "nachlauf", "abstand", "stereo", "musik", "musikGrenze", "bass", "bassHz" }) werte.addParameterListener (id, this);
+                      "stilleDb", "pauseSchwelle", "pauseKurz", "schliessen", "oeffnen", "vorlauf", "nachlauf", "abstand", "stereo", "musik", "musikGrenze", "bass", "bassHz", "anteil" }) werte.addParameterListener (id, this);
     pLive = werte.getRawParameterValue ("live"); pBassHz = werte.getRawParameterValue ("bassHz"); pAutoModus = werte.getRawParameterValue ("autoModus"); pAutoRide = werte.getRawParameterValue ("autoRide");
     { int i = 0; for (auto* id : { "ziel", "spanne", "hoch", "runter", "tempoHoch", "schutz", "staerke", "weich" }) pL[i++] = werte.getRawParameterValue (id); }
     platz = belege (besitzer);
@@ -441,7 +441,7 @@ Pegel::FahrtVorgaben LevelProzessor::vorgaben (double versatz) const
     Pegel::FahrtVorgaben v;
     v.spanne = w ("spanne"); v.hoch = w ("hoch"); v.runter = w ("runter"); v.zeitebene = w ("zeitebene");
     v.hochZeit = w ("tempoHoch") / 1000; v.runterZeit = w ("tempoGleich") > 0.5 ? v.hochZeit : w ("tempoRunter") / 1000;
-    v.dynamik = w ("dynamik") / 100; v.staerke = w ("staerke") / 100; v.weich = w ("weich"); v.toene = w ("toene") > 0.5;
+    v.dynamik = w ("dynamik") / 100; v.staerke = w ("staerke") / 100; v.weich = w ("weich"); v.toene = w ("toene") > 0.5; v.anteil = w ("anteil") / 100;
     v.schutz = w ("schutz") - versatz;            // the control means the level after the gain
     v.atmerDb = w ("atmer"); v.stilleDb = w ("stilleDb"); v.stilleSchwelle = w ("pauseSchwelle") <= -90.6 ? 0 : w ("pauseSchwelle");
     v.kuerzeste = w ("pauseKurz"); v.schliessen = w ("schliessen") / 1000; v.oeffnen = w ("oeffnen") / 1000;
@@ -811,7 +811,7 @@ bool LevelProzessor::lerneReferenz (const juce::File& f, juce::String& meldung)
     const auto e = Pegel::werteAus (l, v);
     if (! e.genug) { meldung = "In dieser Datei ist zu wenig zu hören."; return false; }
     // range: how far 90 % of the words are away from their surroundings
-    Pegel::FahrtVorgaben fv; fv.spanne = 0; fv.weich = 0; fv.hoch = fv.runter = 24; fv.toene = false; fv.zeitebene = wert ("zeitebene"); fv.schutz = e.laut - 35;
+    Pegel::FahrtVorgaben fv; fv.spanne = 0; fv.weich = 0; fv.hoch = fv.runter = 24; fv.toene = false; fv.ohneAusgleich = true; fv.zeitebene = wert ("zeitebene"); fv.schutz = e.laut - 35;
     std::vector<float> d; for (auto& x : Pegel::berechne (Pegel::analysiere (l, v.lautererKanal), fv).einheiten) d.push_back (std::abs (x.ride));
     std::sort (d.begin(), d.end());
     const double spanne = d.empty() ? 6.0 : juce::jlimit (2.0, 24.0, 2.0 * (double) d[(size_t) (0.9 * (double) (d.size() - 1))]);

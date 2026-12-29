@@ -335,6 +335,41 @@ Fahrt berechne (const Analyse& a, const FahrtVorgaben& v)
             r = e[i - 1].ride;
         x.ride = r;
     }
+    // The ride makes loud parts softer, so the track would end up below its target. A constant brings the
+    // loudest share of the time back to where it was: ride on and off are equally loud, the target stays right.
+    {
+        const auto lautMit = [&] (double c, bool mit)
+        {
+            std::vector<float> s;
+            for (size_t j = 0; j < e.size(); ++j)
+            {
+                const auto& x = e[j]; const double r = ! mit || x.gewollt ? 0.0 : musik[j] < v.schutz ? x.ride : x.ride + c;
+                double q = 0;                                             // mean power over 300 ms
+                for (int i = x.von; i < x.bis; ++i) { q += en (a.pegel[(size_t) i]); if (i - x.von >= 30) q -= en (a.pegel[(size_t) i - 30]); s.push_back ((float) (energieDb (std::max (1e-20, q) / std::min (30, i - x.von + 1)) + r)); }
+            }
+            if (s.empty()) return -200.0;
+            const auto k = std::max<size_t> (1, (size_t) (v.anteil * (double) s.size()));
+            std::nth_element (s.begin(), s.begin() + (std::ptrdiff_t) (k - 1), s.end(), std::greater<>());
+            double q = 0; for (size_t i = 0; i < k; ++i) q += en (s[i]);
+            return energieDb (q / (double) k);
+        };
+        double c = 0;
+        if (! v.ohneAusgleich && std::any_of (e.begin(), e.end(), [] (auto& x) { return std::abs (x.ride) > 0.01; }))
+        {
+            const double vorher = lautMit (0, false);
+            for (int lauf = 0; lauf < 6; ++lauf) c = std::clamp (c + vorher - lautMit (c, true), -12.0, 12.0);
+            // the highest peak must not grow, the protection of the peaks counts on that
+            double pv = -200, pn = -200;
+            for (size_t j = 0; j < e.size(); ++j)
+            {
+                double s = -200; for (int i = std::max (0, e[j].von - 2); i < std::min (n, e[j].bis + 2); ++i) s = std::max (s, (double) a.spitze[(size_t) i]);
+                pv = std::max (pv, s); pn = std::max (pn, s + (e[j].gewollt || musik[j] < v.schutz ? 0.0 : e[j].ride));
+            }
+            c = std::min (c, std::max (0.0, pv - pn));
+            for (size_t j = 0; j < e.size(); ++j) if (! e[j].gewollt && musik[j] >= v.schutz) e[j].ride += c;
+        }
+        f.ausgleich = c;
+    }
     // the track follows the loudness of the others, one value per unit so that pauses are never lifted
     if (v.musikStaerke > 0 && ! v.musik.empty())
     {

@@ -15,6 +15,7 @@ public:
     void aktualisiere();                         // also used by the tests
     void zeigeReiter (int);                      // 0 ride, 1 pauses, 2 measuring, 3 before and after
     void zeigeAlleSpuren (bool);
+    static double zufallChance (int richtig, int runden);   // how often pure guessing gets at least this many
 
 private:
     using APVTS = juce::AudioProcessorValueTreeState;
@@ -39,6 +40,7 @@ private:
     void mehrMenue();
     void speichereVorlage();
     void ladeReferenz();
+    void blindtest (int antwort);                // -1 start or stop, 0 before, 1 with the plugin
     void zeichne (juce::Graphics&);
     void zeichneLernen (juce::Graphics&);
     void zeichneAnzeige (juce::Graphics&);
@@ -55,9 +57,11 @@ private:
            stilleDb, pauseSchwelle, pauseKurz, schliessen, oeffnen, vorlauf, nachlauf, abstand, atmer, atmerEmpf, kSchwelle, kRatio, kKnie, musik, musikGrenze, bass, bassHz;
     Auswahl messwert, messart, stereo, autoModus;
     Schalter spitzenAn, lowcutAn, raster, pregain, ride, tempoGleich, toene, stille, live;
-    juce::TextButton lernen, abschnitt, anwenden, zurueck, vor, sperre, mehr, ab, vorlage, vorschlag, alleSpuren, reiter[5], hoerDiff, hoerVorher, gewollt, zoomPlus, zoomMinus, zoomAlles;
+    juce::TextButton lernen, abschnitt, anwenden, zurueck, vor, sperre, mehr, ab, vorlage, vorschlag, alleSpuren, reiter[5], hoerDiff, hoerVorher, gewollt, zoomPlus, zoomMinus, zoomAlles, blind, blindMit, blindOhne;
     std::vector<Regler*> regler; std::vector<Schalter*> schalter; std::vector<Auswahl*> auswahlen;
     int tab = 0; bool alle = false;
+    int blindRunde = 0, blindRichtig = 0, blindJetzt = 0; juce::String blindText;
+    static constexpr int blindRunden = 10;
     std::unique_ptr<juce::FileChooser> waehler; std::unique_ptr<juce::AlertWindow> frage;
 
     Pegel::Ergebnis erg, ergNach; Pegel::Schwankung schwankung; double nachSpanne = 0, vorSpanne = 0;

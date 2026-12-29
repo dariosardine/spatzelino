@@ -58,6 +58,7 @@ static void kurve()
     double vMin = 99, vMax = -99, nMin = 99, nMax = -99;
     for (auto& w : woerter) { const double v = rmsDb (ein, w.von + 0.1, w.bis - 0.1), n = rmsDb (aus, w.von + 0.1, w.bis - 0.1); vMin = std::min (vMin, v); vMax = std::max (vMax, v); nMin = std::min (nMin, n); nMax = std::max (nMax, n); }
     pruefe (vMax - vMin > 20 && nMax - nMin < 13, "Ride verkleinert Unterschiede: " + juce::String (vMax - vMin, 1) + " auf " + juce::String (nMax - nMin, 1) + " dB");
+    { const auto e = p.nachher (*p.fahrt(), p.wert ("gain")), v = p.ergebnis(); pruefe (std::abs (e.gemessen - (v.gemessen + p.wert ("gain"))) < 0.35, "Mit Ride liegt die Spur genauso auf dem Ziel: " + juce::String (e.gemessen, 2) + " statt " + juce::String (v.gemessen + p.wert ("gain"), 2) + ", Ausgleich " + juce::String (p.fahrt()->ausgleich, 1) + " dB"); pruefe (e.hoechsteSpitze <= v.hoechsteSpitze + p.wert ("gain") + 0.02, "Der Ride hebt die hoechste Spitze nicht an"); }
     double form = 0, hebung = -99;
     for (auto& w : woerter)                       // inside a word the gain does not move
     {

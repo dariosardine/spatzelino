@@ -35,6 +35,8 @@ namespace Pegel
         double hochZeit = 0.15, runterZeit = 0.15;      // s, 0 = instant
         double dynamik = 1, staerke = 1, weich = 2, schutz = -50;
         bool toene = true;
+        bool ohneAusgleich = false;
+        double anteil = 0.1;                            // share of the loudest time that decides about the level, as in the measuring
         double atmerDb = 0;                             // 0 .. -60, below = off
         double stilleDb = -100, stilleSchwelle = 0;     // threshold >= 0 = learned from the noise
         double kuerzeste = 0.5, schliessen = 0.2, oeffnen = 0.01, vorlauf = 0.02, nachlauf = 0.15, abstand = 4;
@@ -60,6 +62,7 @@ namespace Pegel
         double laut = -200;                             // peak level of the loud parts, for the comparison
         std::vector<Einheit> einheiten;                 // for the picture
         std::vector<Bereich> stumm;                     // muted pauses, for the picture
+        double ausgleich = 0;                           // dB, contained in the ride: the loud parts stay as loud as without it
         double instantMs = 0;                           // the shortest clean change
         bool leer() const { return ride.empty() && hand.empty() && pausen.empty() && atmer.empty(); }
     };

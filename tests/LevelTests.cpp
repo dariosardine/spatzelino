@@ -165,6 +165,7 @@ static void check()
 
 static void bedienung()
 {
+    pruefe (std::abs (LevelBedienfeld::zufallChance (9, 10) - 11.0 / 1024) < 1e-9 && std::abs (LevelBedienfeld::zufallChance (0, 10) - 1) < 1e-9, "Blindtest: Zufallschance stimmt");
     LevelProzessor p; lerne (p, sinus (-24)); p.merkeStand();
     pruefe (p.wert ("gain") == 0, "Lernen allein aendert nichts");
     const bool an = p.wendeAn(); pruefe (an && std::abs (p.wert ("gain") - 9.01) < 0.02, "Anwenden stellt den Gain ein: " + juce::String (p.wert ("gain"), 2));
