@@ -1,0 +1,369 @@
+#include "Auswertung.h"
+#include <cstdio>
+namespace Mess
+{
+//== Numbers ===================================================================
+template <class Z> std::vector<float> verlauf (const std::vector<Z>& z, size_t von, size_t bis, int zellen)
+{
+    bis = std::min (bis, z.size()); std::vector<float> r; if (von >= bis) return r; r.reserve (bis - von);
+    double q = 0; int da = 0;                          // running sum, started anew from time to time against rounding
+    for (size_t i = von; i < bis; ++i)
+    {
+        if (z[i].da) { q += z[i].k; ++da; } else { q = 0; da = 0; }
+        if (da > zellen) { if ((i & 255) == 0) { q = 0; for (int j = 0; j < zellen; ++j) q += z[i - (size_t) j].k; } else q -= z[i - (size_t) zellen].k; da = zellen; }
+        r.push_back (da >= zellen ? (float) (-0.691 + dbE (std::max (0.0, q) / zellen)) : (float) nichts);
+    }
+    return r;
+}
+template std::vector<float> verlauf (const std::vector<Kurz>&, size_t, size_t, int);
+template std::vector<float> verlauf (const std::vector<Zelle>&, size_t, size_t, int);
+
+template <class Z> static Werte werte (const std::vector<Z>& z, size_t von, size_t bis)
+{
+    Werte w; bis = std::min (bis, z.size()); if (von >= bis) return w;
+    const auto m = verlauf (z, von, bis, 4), s = verlauf (z, von, bis, 30);
+    double q = 0; int n = 0;
+    for (float x : m) if (x > -70) { q += enDb (x); ++n; }
+    if (n > 0) { const double g = dbE (q / n) - 10; q = 0; n = 0; for (float x : m) if (x > -70 && x > g) { q += enDb (x); ++n; } if (n > 0) w.i = dbE (q / n); }
+    q = 0; n = 0; for (float x : s) if (x > -70) { q += enDb (x); ++n; }
+    if (n > 0)
+    {
+        const double g = dbE (q / n) - 20; std::vector<float> l; for (float x : s) if (x > -70 && x > g) l.push_back (x);
+        std::sort (l.begin(), l.end()); const auto bei = [&l] (double p) { return (double) l[(size_t) std::lround (p * (double) (l.size() - 1))]; };
+        w.lraTief = bei (0.10); w.lraHoch = bei (0.95); w.lra = w.lraHoch - w.lraTief;
+    }
+    double e[2] {}, lr = 0, tp[2] {}, sp[2] {}; int da = 0; double psr = 1e9;
+    for (size_t i = von; i < bis; ++i)
+    {
+        const auto& c = z[i]; const size_t k = i - von; const double t = (double) i / 10;
+        if (m[k] > w.mMax) { w.mMax = m[k]; w.mMaxBei = t; }
+        if (s[k] > w.sMax) { w.sMax = s[k]; w.sMaxBei = t; }
+        if (! c.da) continue;
+        ++da; w.clips += c.clips; lr += c.lr; if (c.q[0] + c.q[1] > 2e-6) w.aktiv += 0.1;
+        for (int a = 0; a < 2; ++a) { e[a] += c.q[a]; if (c.tp[a] > tp[a]) { tp[a] = c.tp[a]; if (c.tp[a] >= std::max (tp[0], tp[1])) w.tpBei = t; } sp[a] = std::max (sp[a], (double) c.sp[a]); }
+        if (s[k] > -70 && s[k] > w.sMax - 20) { double p = 0; for (size_t j = i - 29; j <= i; ++j) p = std::max ({ p, (double) z[j].tp[0], (double) z[j].tp[1] }); psr = std::min (psr, dbA (p) - s[k]); }
+    }
+    if (da == 0) return w;
+    w.sekunden = da / 10.0; w.psrMin = psr < 1e8 ? psr : 0;
+    for (int a = 0; a < 2; ++a) { w.tp[a] = dbA (tp[a]); w.sp[a] = dbA (sp[a]); w.rms[a] = dbE (e[a] / da); }
+    if (w.i > -70) w.plr = w.spitze() - w.i;
+    const double nn = std::sqrt (e[0] * e[1]); w.korrelation = nn > 1e-12 ? std::clamp (lr / nn, -1.0, 1.0) : 1;
+    w.balance = e[0] > 1e-12 && e[1] > 1e-12 ? dbE (e[1]) - dbE (e[0]) : 0;
+    const double summe = e[0] + e[1]; if (summe > 1e-12) { w.monoVerlust = dbE ((summe + 2 * lr) / 4) - dbE (summe / 2); w.breite = std::clamp ((summe - 2 * lr) / (2 * summe), 0.0, 1.0); }
+    w.rmsLaut = std::max (w.rms[0], w.rms[1]); w.crest = std::max (w.sp[0], w.sp[1]) - w.rmsLaut;
+    // DR after the published TT method: blocks of 3 s, the loudest 20 %, second highest peak
+    double dr = 0; int kanaele = 0;
+    for (int a = 0; a < 2; ++a)
+    {
+        std::vector<double> r, p;
+        for (size_t i = von; i + 30 <= bis; i += 30) { double x = 0, y = 0; for (size_t j = i; j < i + 30; ++j) { x += z[j].q[a]; y = std::max (y, (double) z[j].sp[a]); } r.push_back (2 * x / 30); p.push_back (y); }
+        if (r.size() < 2) break;
+        std::sort (r.rbegin(), r.rend()); std::sort (p.rbegin(), p.rend()); const size_t k = std::max<size_t> (1, (size_t) std::floor (0.2 * (double) r.size() + 0.5)); double x = 0; for (size_t j = 0; j < k; ++j) x += r[j];
+        if (x > 1e-12) { dr += dbA (p[1]) - dbE (x / (double) k); ++kanaele; }
+    }
+    if (kanaele > 0) w.dr = dr / kanaele;
+    return w;
+}
+Werte werteAus (const std::vector<Kurz>& z, size_t a, size_t b) { return werte (z, a, b); }
+Werte werteAus (const std::vector<Zelle>& z, size_t a, size_t b) { return werte (z, a, b); }
+
+Klangbild klangbild (const std::vector<Zelle>& z, size_t von, size_t bis)
+{
+    Klangbild k; k.mittel.fill ((float) nichts); k.tief = k.hoch = k.mittel; k.breite.fill (0); bis = std::min (bis, z.size()); if (von >= bis) return k;
+    const auto w = werte (z, von, bis); if (w.i <= -70) return k;
+    const auto m = verlauf (z, von, bis, 4); std::vector<size_t> laut; for (size_t i = von; i < bis; ++i) if (z[i].da && m[i - von] > w.i - 12) laut.push_back (i);
+    if (laut.size() < 10) return k;
+    k.da = true; k.lufs = w.i; std::array<int, 256> zahl;
+    std::array<double, 256> en; en[0] = 0; for (int v = 1; v < 256; ++v) en[(size_t) v] = enDb (bandDb ((std::uint8_t) v));
+    for (int b = 0; b < baender; ++b)
+    {
+        zahl.fill (0); double e = 0, s = 0; for (size_t i : laut) { const auto v = z[i].band[b]; ++zahl[v]; e += en[v]; s += en[z[i].seite[b]]; }
+        const auto bei = [&] (double p) { int n = (int) (p * (double) laut.size()); for (int v = 0; v < 256; ++v) if ((n -= zahl[(size_t) v]) < 0) return bandDb ((std::uint8_t) v); return bandDb (255); };
+        const auto B = (size_t) b; k.mittel[B] = (float) std::max (nichts, dbE (e / (double) laut.size()) - w.i); k.tief[B] = std::max (-200.0f, bei (0.1) - (float) w.i); k.hoch[B] = std::max (-200.0f, bei (0.9) - (float) w.i); k.breite[B] = e > 0 ? (float) std::clamp (s / e, 0.0, 1.0) : 0.0f;
+    }
+    return k;
+}
+
+//== Key and tempo =============================================================
+std::array<double, 12> chroma (const std::vector<Zelle>& z, size_t von, size_t bis)
+{
+    std::array<double, 12> c {}; bis = std::min (bis, z.size());
+    for (size_t i = von; i < bis; ++i) if (z[i].da && z[i].q[0] + z[i].q[1] > 2e-6) for (int k = 0; k < 12; ++k) c[(size_t) k] += z[i].chroma[k] / 255.0;
+    return c;
+}
+std::vector<Tonart> tonarten (const std::array<double, 12>& c)
+{
+    // three published sets of profiles vote: Krumhansl-Kessler, Temperley, Albrecht-Shanahan
+    static const double p[3][2][12] = {
+        { { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 }, { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 } },
+        { { .748, .060, .488, .082, .670, .460, .096, .715, .104, .366, .057, .400 }, { .712, .084, .474, .618, .049, .460, .105, .747, .404, .067, .133, .330 } },
+        { { .238, .006, .111, .006, .137, .094, .016, .214, .009, .080, .008, .081 }, { .220, .006, .104, .123, .019, .103, .012, .214, .062, .022, .061, .052 } } };
+    double mc = 0; for (double x : c) mc += x / 12; double vc = 0; for (double x : c) vc += (x - mc) * (x - mc);
+    std::vector<Tonart> r; if (vc < 1e-12) return r;
+    double summe = 0;
+    for (int g = 0; g < 24; ++g)
+    {
+        double s = 0;
+        for (auto& satz : p) { const auto* q = satz[g / 12]; double mq = 0, vq = 0, x = 0; for (int k = 0; k < 12; ++k) mq += q[k] / 12; for (int k = 0; k < 12; ++k) { const double d = q[k] - mq; vq += d * d; x += d * (c[(size_t) ((k + g) % 12)] - mc); } s += x / std::sqrt (vq * vc) / 3; }
+        const double a = std::exp (12 * s); summe += a; r.push_back ({ g % 12, g >= 12, a });
+    }
+    for (auto& t : r) t.anteil /= summe;
+    std::sort (r.begin(), r.end(), [] (auto& a, auto& b) { return a.anteil > b.anteil; }); return r;
+}
+static const char* const dur[] = { "C", "Des", "D", "Es", "E", "F", "Ges", "G", "As", "A", "B", "H" };
+static const char* const mol[] = { "c", "cis", "d", "es", "e", "f", "fis", "g", "gis", "a", "b", "h" };
+std::string tonartName (const Tonart& t) { return t.moll ? std::string (mol[t.grundton]) + "-Moll" : std::string (dur[t.grundton]) + "-Dur"; }
+std::string camelot (const Tonart& t) { const int q = ((t.moll ? t.grundton + 3 : t.grundton) * 7 % 12 + 7) % 12 + 1; return std::to_string (q) + (t.moll ? "A" : "B"); }
+std::string notenName (double hz, double a, double* cent)
+{
+    static const char* const n[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "H" };
+    const double m = 12 * std::log2 (hz / a) + 69; const int r = (int) std::lround (m); if (cent != nullptr) *cent = (m - r) * 100;
+    return std::string (n[(r % 12 + 12) % 12]) + std::to_string (r / 12 - 1);
+}
+Tempo tempo (const std::vector<Anschlag>& a, double von, double bis)
+{
+    std::vector<const Anschlag*> l; for (auto& x : a) if (x.t >= von && x.t < bis) l.push_back (&x);
+    if (l.size() < 8) return {};
+    // every pair of attacks up to 4 s apart votes for the tempos that fit
+    std::vector<double> p (1401, 0); double gesamt = 0;
+    const auto gew = [] (const Anschlag* x) { return std::clamp ((x->db + 50) / 40.0, 0.05, 1.2); };
+    for (size_t i = 0; i < l.size(); ++i) for (size_t j = i + 1; j < l.size() && l[j]->t - l[i]->t < 4; ++j)
+    {
+        const double d = l[j]->t - l[i]->t, g = gew (l[i]) * gew (l[j]); if (d < 0.2) continue; gesamt += g;
+        for (int k = 1; k <= 8; ++k) { const double b = 60.0 * k / d; if (b < 60 || b >= 200) continue; const double br = b * 0.004 / d; const int m = (int) ((b - 60) * 10); for (int q = std::max (0, m - 12); q <= std::min (1400, m + 13); ++q) { const double u = (q / 10.0 + 60 - b) / std::max (0.12, br * 1.5); p[(size_t) q] += g / std::sqrt ((double) k) * std::exp (-0.5 * u * u); } }
+    }
+    if (gesamt <= 0) return {};
+    for (int q = 0; q <= 1400; ++q) { const double u = std::log2 ((q / 10.0 + 60) / 115); p[(size_t) q] *= std::exp (-0.5 * u * u / 0.6); }
+    const int m = (int) (std::max_element (p.begin(), p.end()) - p.begin()); double b = m / 10.0 + 60;
+    if (m > 0 && m < 1400) { const double x = p[(size_t) m - 1], y = p[(size_t) m], z = p[(size_t) m + 1], q = x - 2 * y + z; if (q < 0) b += 0.05 * (x - z) / q; }
+    // finer: a straight line through the beats
+    for (int lauf = 0; lauf < 3; ++lauf)
+    {
+        const double pe = 60 / b; double sc = 0, ss = 0; for (auto* x : l) { const double f = 2 * pi * x->t / pe; sc += gew (x) * std::cos (f); ss += gew (x) * std::sin (f); }
+        const double ph = std::atan2 (ss, sc) / (2 * pi) * pe; double n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+        for (auto* x : l) { const double k = std::round ((x->t - ph) / pe), r = x->t - ph - k * pe; if (std::abs (r) > pe * 0.12) continue; const double g = gew (x); n += g; sx += g * k; sy += g * x->t; sxx += g * k * k; sxy += g * k * x->t; }
+        const double nn = n * sxx - sx * sx; if (nn < 1e-6) break; const double neu = 60 / ((n * sxy - sx * sy) / nn); if (std::abs (neu / b - 1) > 0.02) break; b = neu;
+    }
+    double zweit = 0; int zb = 0; for (int q = 0; q <= 1400; ++q) if (std::abs (q - m) > 40 && p[(size_t) q] > zweit) { zweit = p[(size_t) q]; zb = q; }
+    return { b, std::clamp (1 - zweit / p[(size_t) m], 0.0, 1.0), zb / 10.0 + 60 };
+}
+
+//== Streaming =================================================================
+const std::vector<Dienst>& dienste()
+{
+    static const std::vector<Dienst> d { { "Spotify", -14, -1, true, "offiziell" }, { "Spotify, laut", -11, -1, true, "offiziell" }, { "Apple Music", -16, -1, true, "gemessen" }, { "YouTube", -14, -1, false, "gemessen" }, { "Amazon Music", -14, -2, false, "gemessen" },
+        { "Tidal", -14, -1, false, "gemessen" }, { "Deezer", -15, -1, false, "gemessen" }, { "Rundfunk (EBU R128)", -23, -1, true, "Norm" } };
+    return d;
+}
+Wiedergabe beimDienst (const Dienst& d, double lufs, double spitze)
+{
+    double g = d.ziel - lufs; bool b = false;
+    if (g > 0) { if (! d.lauter) g = 0; else if (spitze + g > d.spitze) { g = std::max (0.0, d.spitze - spitze); b = true; } }
+    return { g, lufs + g, spitze + g, b };
+}
+
+//== Comparison ================================================================
+Vergleich vergleiche (const Klangbild& a, const Klangbild& b)
+{
+    Vergleich v; v.unterschied.fill (0); if (! a.da || ! b.da) return v; double s = 0, n = 0;
+    const int von = (int) (hzSpalte (30) / proBand), bis = (int) (hzSpalte (16000) / proBand);
+    for (int k = 0; k < baender; ++k)
+    {
+        const auto K = (size_t) k; if (a.mittel[K] < -100 || b.mittel[K] < -100) continue;
+        const float d = a.mittel[K] - b.mittel[K]; v.unterschied[K] = d; if (k < von || k > bis) continue;
+        const double tol = std::max (2.0, 0.35 * (double) (b.hoch[K] - b.tief[K])), u = std::max (0.0, std::abs ((double) d) - 0.25 * tol) / tol; s += std::exp (-0.5 * u * u); ++n;
+    }
+    v.prozent = n > 0 ? 100 * s / n : 0; return v;
+}
+Klangbild mische (const std::vector<Klangbild>& l)
+{
+    Klangbild r; r.mittel.fill (0); r.tief = r.hoch = r.breite = r.mittel; int n = 0; for (auto& k : l) if (k.da) ++n;
+    if (n == 0) return r;
+    r.da = true; r.lufs = 0;
+    for (auto& k : l) if (k.da) { r.lufs += k.lufs / n; for (size_t b = 0; b < (size_t) baender; ++b) { r.mittel[b] += k.mittel[b] / (float) n; r.breite[b] += k.breite[b] / (float) n; } }
+    for (size_t b = 0; b < (size_t) baender; ++b)
+    {   // the range covers the songs, never narrower than 3 dB
+        float t = 1e9f, h = -1e9f; for (auto& k : l) if (k.da) { t = std::min (t, k.mittel[b]); h = std::max (h, k.mittel[b]); }
+        if (n == 1) { t = r.mittel[b] - 3; h = r.mittel[b] + 3; } r.tief[b] = std::min (t, r.mittel[b] - 1.5f); r.hoch[b] = std::max (h, r.mittel[b] + 1.5f);
+    }
+    return r;
+}
+
+//== Tracks against each other =================================================
+Verdeckung verdeckung (const std::vector<Zelle>& a, const std::vector<Zelle>& b, size_t von, size_t bis)
+{
+    Verdeckung v; bis = std::min ({ bis, a.size(), b.size() }); if (von >= bis) return v; std::array<double, baender> g {}, h {}; double alles = 0, zu = 0;
+    for (size_t i = von; i < bis; ++i)
+    {
+        const auto& x = a[i]; const auto& y = b[i]; if (! x.da || ! y.da) continue;
+        int mx = 0, my = 0; for (int k = 0; k < baender; ++k) { mx = std::max (mx, (int) x.band[k]); my = std::max (my, (int) y.band[k]); }
+        if (mx < 100 || my < 100) continue;                                                           // one of them rests
+        for (int k = 0; k < baender; ++k)
+        {   // both are important here (within 18 dB of their own strongest band) and about equally loud
+            const int p = x.band[k], q = y.band[k]; if (p < mx - 36 && q < my - 36) continue;
+            const double w = std::max (p - (mx - 36), q - (my - 36)) / 36.0; h[(size_t) k] += w; alles += w;
+            if (p >= mx - 36 && q >= my - 36) { const double n = w * std::clamp (1 - (std::abs (p - q) - 6) / 18.0, 0.0, 1.0); g[(size_t) k] += n; zu += n; }
+        }
+    }
+    double gr = 0; for (double q : h) gr = std::max (gr, q);
+    for (size_t k = 0; k < (size_t) baender; ++k) v.band[k] = h[k] > 0.1 * gr ? (float) (g[k] / h[k]) : 0.0f;
+    v.anteil = alles > 0 ? zu / alles : 0; return v;
+}
+std::vector<Zeile> verstaendlich (const std::vector<Zelle>& s, const std::vector<std::vector<Zelle>>& andere)
+{
+    // the idea of the speech intelligibility index: in every range, how far does the voice stand out of the rest?
+    static const double hz[] = { 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000 };
+    static const double gew[] = { .0095, .0150, .0289, .0440, .0578, .0653, .0711, .0818, .0844, .0882, .0898, .0868, .0844, .0771, .0527, .0364, .0185 };
+    std::vector<Zeile> r; std::vector<bool> singt (s.size()); double laut = -200; const auto pegel = [&s] (size_t i) { return s[i].da ? dbE (0.5 * (s[i].q[0] + s[i].q[1])) : nichts; };
+    std::vector<double> p; for (size_t i = 0; i < s.size(); ++i) if (pegel (i) > -70) p.push_back (pegel (i));
+    if (p.size() < 10) return r;
+    std::nth_element (p.begin(), p.begin() + (std::ptrdiff_t) (p.size() * 9 / 10), p.end()); laut = p[p.size() * 9 / 10];
+    for (size_t i = 0; i < s.size(); ++i) singt[i] = pegel (i) > laut - 25;
+    size_t i = 0;
+    while (i < s.size())
+    {
+        if (! singt[i]) { ++i; continue; }
+        size_t e = i, still = 0; for (size_t j = i; j < s.size() && still < 5; ++j) { if (singt[j]) { e = j + 1; still = 0; } else ++still; }      // a gap of half a second ends the line
+        double summe = 0; int n = 0;
+        for (size_t j = i; j < e; ++j) if (singt[j])
+        {
+            double q = 0; for (int k = 0; k < 17; ++k)
+            {
+                double st = 0, re = 1e-9; const int m = (int) (hzSpalte (hz[k]) / proBand);
+                for (int b = m - 1; b <= m + 1; ++b) { st += enDb (bandDb (s[j].band[b])); for (auto& a : andere) if (j < a.size() && a[j].da) re += enDb (bandDb (a[j].band[b])); }
+                q += gew[k] / 0.9917 * std::clamp ((dbE (st) - dbE (re) + 15) / 30, 0.0, 1.0);
+            }
+            summe += q; ++n;
+        }
+        if (n >= 5) r.push_back ({ (double) i / 10, (double) e / 10, summe / n });
+        i = e;
+    }
+    return r;
+}
+Versatz versatz (const std::vector<float>& a, const std::vector<float>& b, int h)
+{
+    // cross correlation through the spectrum. b later than a = positive
+    const size_t n = std::min (a.size(), b.size()); int g = 1; while (g < (int) n * 2) g *= 2; if (n < 1000) return {};
+    std::vector<double> re ((size_t) g, 0), im ((size_t) g, 0); double ea = 0, eb = 0; for (size_t i = 0; i < n; ++i) { re[i] = a[i]; im[i] = b[i]; ea += (double) a[i] * a[i]; eb += (double) b[i] * b[i]; }
+    if (ea < 1e-6 || eb < 1e-6) return {};
+    Fft f (g); f.rechne (re.data(), im.data()); std::vector<double> cr ((size_t) g), ci ((size_t) g);
+    for (int k = 0; k < g; ++k) { const auto x = (size_t) k, y = (size_t) ((g - k) & (g - 1)); const double ar = 0.5 * (re[x] + re[y]), ai = 0.5 * (im[x] - im[y]), br = 0.5 * (im[x] + im[y]), bi = -0.5 * (re[x] - re[y]); cr[x] = ar * br + ai * bi; ci[x] = -(ar * bi - ai * br); }      // conj (A) * B, then conjugated: forward transform = inverse
+    f.rechne (cr.data(), ci.data()); int best = 0; double gr = 0; const auto bei = [&] (int d) { return cr[(size_t) (d < 0 ? d + g : d)]; };
+    for (int d = -h; d <= h; ++d) if (std::abs (bei (d)) > gr) { gr = std::abs (bei (d)); best = d; }
+    double u = 0; if (std::abs (best) < h) { const double x = std::abs (bei (best - 1)), y = gr, z = std::abs (bei (best + 1)), q = x - 2 * y + z; if (q < 0) u = 0.5 * (x - z) / q; }
+    return { best + u, gr / g / std::sqrt (ea * eb), bei (best) < 0 };
+}
+
+Schlagvergleich vergleicheSchlaege (const std::vector<Anschlag>& a, const std::vector<Anschlag>& b, double fenster)
+{
+    Schlagvergleich r; size_t j = 0; std::vector<double> ms; double db = 0, ce = 0; int nc = 0; std::vector<bool> weg (b.size());
+    for (auto& x : a)
+    {
+        while (j < b.size() && b[j].t < x.t - fenster) ++j;
+        size_t best = b.size(); for (size_t k = j; k < b.size() && b[k].t <= x.t + fenster; ++k) if (! weg[k] && (best == b.size() || std::abs (b[k].t - x.t) < std::abs (b[best].t - x.t))) best = k;
+        if (best == b.size()) { ++r.nurA; continue; }
+        weg[best] = true; const double d = (b[best].t - x.t) * 1000; ms.push_back (d); r.einzeln.push_back ({ x.t, d }); db += b[best].db - x.db; if (x.hz > 0 && b[best].hz > 0) { const double c = 1200 * std::log2 (b[best].hz / x.hz); if (std::abs (c) < 100) { ce += c; ++nc; } }
+    }
+    r.gemeinsam = (int) ms.size(); r.nurB = (int) (b.size() - ms.size()); if (ms.empty()) return r;
+    r.db = db / (double) ms.size(); r.cent = nc > 0 ? ce / nc : 0; auto m = ms; std::sort (m.begin(), m.end()); r.ms = m[m.size() / 2]; double q = 0; for (double d : ms) q += (d - r.ms) * (d - r.ms); r.streuung = std::sqrt (q / (double) ms.size()); return r;
+}
+Raster gegenRaster (const std::vector<Anschlag>& a, int proViertel)
+{
+    Raster r; std::vector<double> ms;
+    for (auto& x : a) if (x.ppq >= 0 && x.bpm > 0) { const double p = (double) x.ppq * proViertel, d = (p - std::round (p)) / proViertel * 60000 / x.bpm; ms.push_back (d); r.einzeln.push_back ({ x.t, d }); }
+    if (ms.empty()) return r;
+    auto m = ms; std::sort (m.begin(), m.end()); r.ms = m[m.size() / 2]; double q = 0; for (double d : ms) q += (d - r.ms) * (d - r.ms); r.streuung = std::sqrt (q / (double) ms.size()); r.anzahl = (int) ms.size(); return r;
+}
+std::vector<Naht> naehte (const std::vector<Zelle>& z)
+{
+    // compares one second before with one second after every point: level, colour and pitch must jump together and stay there
+    std::vector<Naht> r; const size_t w = 10; if (z.size() < 3 * w) return r; std::vector<Naht> k; std::vector<double> maß (z.size(), 0);
+    for (size_t i = w; i + w < z.size(); ++i)
+    {
+        double e[2] {}, b[2][8] {}, h[2] {}; int nh[2] {}, n[2] {};
+        for (size_t j = 0; j < w; ++j) for (int s = 0; s < 2; ++s) { const auto& c = z[s == 0 ? i - 1 - j : i + j]; if (! c.da) continue; const double q = c.q[0] + c.q[1]; if (q < 2e-6) continue; ++n[s]; e[s] += q; for (int g = 0; g < 8; ++g) for (int x = 0; x < 9; ++x) b[s][g] += enDb (bandDb (c.band[12 + g * 9 + x])); if (c.sicher > 0.85) { h[s] += 12 * std::log2 (c.hz / 440); ++nh[s]; } }
+        if (n[0] < 8 || n[1] < 8) continue;
+        const double dp = dbE (e[1] / n[1]) - dbE (e[0] / n[0]); double df = 0; for (int g = 1; g < 7; ++g) df += std::abs (dbE (b[1][g] / e[1] + 1e-9) - dbE (b[0][g] / e[0] + 1e-9)) / 6;
+        maß[i] = std::abs (dp) / 6 + df / 4; k.push_back ({ (double) i / 10, (float) dp, (float) df, nh[0] > 4 && nh[1] > 4 ? 100 * (h[1] / nh[1] - h[0] / nh[0]) : 0 });
+    }
+    for (auto& x : k) { const auto i = (size_t) std::lround (x.t * 10); if (maß[i] < 1.6) continue; bool g = true; for (size_t j = i - 8; j <= i + 8 && j < maß.size(); ++j) if (maß[j] > maß[i]) g = false; if (g && (r.empty() || x.t - r.back().t > 0.8)) r.push_back (x); }
+    return r;
+}
+Ausklang ausklang (const std::vector<Welle>& w)
+{
+    // where the level falls evenly by at least 20 dB, a line through it gives the time for 60 dB
+    std::vector<double> l, zeiten; for (auto& x : w) l.push_back (x.da ? dbE (enDb (bandDb (x.farbe[0])) + enDb (bandDb (x.farbe[1])) + enDb (bandDb (x.farbe[2]))) : nichts);
+    for (size_t i = 5; i + 30 < l.size(); ++i)
+    {
+        if (l[i] < -45 || l[i] < l[i - 1] || l[i] < l[i + 1]) continue;
+        size_t e = i; double tief = l[i]; while (e + 1 < l.size() && l[e + 1] > -90 && l[e + 1] < tief + 1.5 && e - i < 600) { ++e; tief = std::min (tief, l[e]); }
+        const size_t a = i + 5; if (e < a + 12 || l[a] - l[e] < 20) continue;
+        double n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0; for (size_t j = a; j <= e; ++j) { const double x = (double) (j - a) / 100; ++n; sx += x; sy += l[j]; sxx += x * x; sxy += x * l[j]; syy += l[j] * l[j]; }
+        const double st = (n * sxy - sx * sy) / (n * sxx - sx * sx), r2 = std::pow (n * sxy - sx * sy, 2) / ((n * sxx - sx * sx) * (n * syy - sy * sy)); if (st < -5 && r2 > 0.93) zeiten.push_back (-60 / st);
+        i = e;
+    }
+    if (zeiten.size() < 3) return {};
+    std::sort (zeiten.begin(), zeiten.end()); return { zeiten[zeiten.size() * 3 / 4], (int) zeiten.size() };
+}
+Klirr klirr (const float* x, int n, double rate)
+{
+    Klirr r; Fft f (n); std::vector<double> re ((size_t) n), im ((size_t) n, 0); double s = 0;
+    for (int i = 0; i < n; ++i) { const double a = 2 * pi * i / n, w = 0.21557895 - 0.41663158 * std::cos (a) + 0.277263158 * std::cos (2 * a) - 0.083578947 * std::cos (3 * a) + 0.006947368 * std::cos (4 * a); re[(size_t) i] = w * x[i]; s += w; }     // flat top: reads heights exactly
+    f.rechne (re.data(), im.data()); std::vector<double> p ((size_t) n / 2); for (size_t k = 0; k < p.size(); ++k) p[k] = (re[k] * re[k] + im[k] * im[k]) * 4 / (s * s);
+    const int start = std::max (6, (int) (18.0 * n / rate)); int m = start; for (int k = start; k < n / 2 - 6; ++k) if (p[(size_t) k] > p[(size_t) m]) m = k; if (p[(size_t) m] < 1e-9) return r;
+    double z = 0, g = 0; for (int k = m - 5; k <= m + 5; ++k) { z += k * p[(size_t) k]; g += p[(size_t) k]; } const double grund = z / g; r.hz = grund * rate / n; r.db = dbE (p[(size_t) m]);
+    std::vector<bool> weg (p.size(), false); for (int k = 0; k < start; ++k) weg[(size_t) k] = true; double ober = 0;
+    for (int h = 1; h <= 10; ++h) { const int c = (int) std::lround (grund * h); if (c + 6 >= n / 2) { r.stufe[(size_t) h - 1] = nichts; continue; } double q = 0; for (int k = c - 6; k <= c + 6; ++k) { q = std::max (q, p[(size_t) k]); weg[(size_t) k] = true; } r.stufe[(size_t) h - 1] = dbE (q) - r.db; if (h > 1) ober += q; }
+    double rest = 0; int fr = 0; for (size_t k = 0; k < p.size(); ++k) if (! weg[k]) { rest += p[k]; if (fr == 0 || p[k] > p[(size_t) fr]) fr = (int) k; }
+    r.thd = 100 * std::sqrt (ober / p[(size_t) m]); r.thdn = 100 * std::sqrt ((ober + rest / 3.77) / p[(size_t) m]); if (fr > 0) { r.fremd = dbE (p[(size_t) fr]) - r.db; r.fremdHz = fr * rate / n; }
+    return r;
+}
+
+//== The check =================================================================
+void sucheBrummen (const std::array<float, spalten>& ruhe, double& hz, double& ueber)
+{
+    hz = ueber = 0;
+    for (double netz : { 50.0, 60.0 })
+    {
+        double s = 0; int n = 0;
+        for (int h : { 1, 2, 3, 5 }) { const int c = (int) std::lround (hzSpalte (netz * h)); float q = -200; for (int k = c - 1; k <= c + 1; ++k) q = std::max (q, ruhe[(size_t) k]); std::vector<float> u; for (int k = -22; k <= 22; ++k) if (std::abs (k) > 7) u.push_back (ruhe[(size_t) (c + k)]); std::nth_element (u.begin(), u.begin() + (std::ptrdiff_t) u.size() / 2, u.end()); const double d = q - u[u.size() / 2]; if (q > -90 && q < 100 && d > 10) { s = std::max (s, d); ++n; } }
+        if (n >= 2 && s > ueber) { ueber = s; hz = netz; }
+    }
+}
+static std::string z (double v, int st = 1) { char b[64]; std::snprintf (b, sizeof b, "%.*f", st, v); std::string s (b); for (auto& c : s) if (c == '.') c = ','; if (! s.empty() && s[0] == '-') s = "\xe2\x88\x92" + s.substr (1); return s; }
+std::vector<Hinweis> pruefe (const PruefDaten& d)
+{
+    std::vector<Hinweis> h; const auto neu = [&h] (int g, std::string t, std::string x, std::string r = {}, double wann = -1) { h.push_back ({ g, std::move (t), std::move (x), std::move (r), wann }); };
+    const auto& w = d.w; if (w.sekunden < 3 || w.i <= -70) { neu (1, "Noch zu wenig gehört", "Bitte mindestens einige Sekunden abspielen.", ""); return h; }
+    int clip = 0, knack = 0, aus = 0, tp = 0, un = 0; double tClip = -1, tKnack = -1, tAus = -1, tTp = -1, hoch = -200;
+    for (auto& e : d.ereignisse) switch (e.art) { case Fehler::clip: if (clip++ == 0) tClip = e.t; break; case Fehler::knackser: if (knack++ == 0) tKnack = e.t; break; case Fehler::aussetzer: if (aus++ == 0) tAus = e.t; break; case Fehler::spitze: if (e.wert > hoch) { hoch = e.wert; tTp = e.t; } ++tp; break; case Fehler::ungueltig: ++un; break; case Fehler::gleichspannung: break; }
+    if (un > 0) neu (3, "Ungültige Werte im Signal", "Ein Plugin davor liefert keine gültigen Zahlen.", "Plugins davor einzeln ausschalten, bis die Meldung verschwindet.");
+    if (clip > 0) neu (3, "Übersteuert", std::to_string (clip) + (clip == 1 ? " Stelle" : " Stellen") + " mit abgeschnittenen Spitzen.", "Pegel vor dieser Stelle senken. Schon übersteuerte Aufnahmen reparieren oder neu aufnehmen.", tClip);
+    if (tp > 0 && d.summe) neu (w.spitze() > 0 ? 3 : 2, "True Peak zu hoch", "Höchste Spitze " + z (w.spitze()) + " dBTP, Grenze " + z (d.tpGrenze) + ".", (d.fertig ? "Ausgang des Limiters um " : "Summe um ") + z (w.spitze() - d.tpGrenze + 0.05) + " dB senken.", tTp);
+    if (aus > 0) neu (3, "Aussetzer", std::to_string (aus) + (aus == 1 ? " kurze Lücke" : " kurze Lücken") + " mitten im Ton.", "Stelle ansehen. Oft ein harter Schnitt oder ein überlasteter Computer.", tAus);
+    if (knack > 0) neu (knack > 3 ? 3 : 2, "Knackser", std::to_string (knack) + (knack == 1 ? " Verdacht." : " Verdachtsfälle."), "Schnitte an diesen Stellen mit kurzen Crossfades versehen.", tKnack);
+    if (std::abs (d.gleichspannung) > 0.001) neu (2, "Gleichspannung", "Die Mitte liegt bei " + z (dbA (std::abs (d.gleichspannung))) + " dBFS statt bei null.", "Einen Low-Cut bei 20 Hz auf die Spur setzen.");
+    if (d.brummen > 0) neu (2, "Netzbrummen", "Töne bei " + z (d.brummen, 0) + " Hz und Vielfachen, " + z (d.brummDb, 0) + " dB über der Umgebung.", "Kabel und Netzteile prüfen, sonst mit RX De-hum reparieren.");
+    if (d.summe)
+    {
+        if (d.phase[0] < 0.3 && d.phase[0] > -2) neu (d.phase[0] < 0 ? 3 : 2, "Bass nicht mittig", "Unter 60 Hz ist die Korrelation nur " + z (d.phase[0], 2) + ".", "Bass und Kick unter 120 Hz auf Mono stellen.");
+        if (w.monoVerlust < -4.5) neu (3, "Verlust in Mono", "In Mono wird der Mix " + z (-w.monoVerlust) + " dB leiser.", "Breite Spuren einzeln auf Mono prüfen. Oft hilft es, die Polung oder einen Verbreiterer zu ändern.");
+        else if (w.korrelation < 0.1) neu (2, "Sehr breit", "Korrelation im Schnitt nur " + z (w.korrelation, 2) + ".", "Mix in Mono anhören. Verschwindet etwas Wichtiges, dort die Breite verringern.");
+        else if (w.korrelation > 0.985) neu (1, "Fast Mono", "Links und rechts sind nahezu gleich.", "Wenn das nicht gewollt ist: einige Spuren zur Seite legen.");
+        if (std::abs (w.balance) > 1.5) neu (2, "Schieflage", std::string (w.balance > 0 ? "Rechts" : "Links") + " ist " + z (std::abs (w.balance)) + " dB lauter.", "Panorama der lautesten Spuren prüfen.");
+        if (w.psrMin > 0 && w.psrMin < 6 && w.i > -16) neu (2, "Stark zusammengedrückt", "An der dichtesten Stelle liegen Spitze und Lautheit nur " + z (w.psrMin) + " dB auseinander.", "Weniger Limiter oder Summenkompression probieren und gleich laut vergleichen.");
+        if (d.lufsZiel < 0 && std::abs (w.i - d.lufsZiel) > 1) neu (1, w.i > d.lufsZiel ? "Lauter als dein Ziel" : "Leiser als dein Ziel", z (w.i) + " LUFS statt " + z (d.lufsZiel) + ".", "");
+        if (! d.fertig && w.spitze() > -3 && tp == 0) neu (1, "Wenig Luft für das Mastering", "Höchste Spitze " + z (w.spitze()) + " dBTP.", "Für das Mastering reichen −6 bis −3 dBTP.");
+        if (d.fertig && w.lra > 0 && w.lra < 2.5 && w.sekunden > 60) neu (1, "Kaum Unterschied zwischen den Teilen", "Lautheitsumfang nur " + z (w.lra) + " LU.", "Prüfen, ob der Refrain wirklich größer wirkt als die Strophe.");
+    }
+    if (d.ziel != nullptr && d.ziel->da && d.bild.da)
+    {
+        const auto v = vergleiche (d.bild, *d.ziel); struct B { const char* n; double a, b; }; static const B b[] = { { "Tiefbass (30 bis 60 Hz)", 30, 60 }, { "Bass (60 bis 150 Hz)", 60, 150 }, { "Tiefe Mitten (150 bis 400 Hz)", 150, 400 }, { "Mitten (400 Hz bis 2 kHz)", 400, 2000 }, { "Präsenz (2 bis 6 kHz)", 2000, 6000 }, { "Höhen (6 bis 16 kHz)", 6000, 16000 } };
+        std::vector<Hinweis> t; for (auto& q : b) { double s = 0, dr = 0; int n = 0; for (int k = (int) (hzSpalte (q.a) / proBand); k <= (int) (hzSpalte (q.b) / proBand); ++k) { const auto K = (size_t) k; s += v.unterschied[K]; dr += std::max ({ 0.0f, d.bild.mittel[K] - d.ziel->hoch[K], d.ziel->tief[K] - d.bild.mittel[K] }); ++n; } s /= n; dr /= n; if (std::abs (s) > 2.5 && dr > 0.7) t.push_back ({ std::abs (s) > 5 ? 3 : 2, s > 0 ? std::string ("Mehr als die Referenz: ") + q.n : std::string ("Weniger als die Referenz: ") + q.n, "Im Schnitt " + z (std::abs (s)) + " dB " + (s > 0 ? "mehr" : "weniger") + ".", s > 0 ? "Mit dem EQ breit absenken oder die lauteste Spur in diesem Bereich leiser machen." : "Prüfen, welche Spur diesen Bereich füllen soll, und sie dort anheben.", -1 }); }
+        std::sort (t.begin(), t.end(), [] (auto& x, auto& y) { return x.gewicht > y.gewicht; }); for (size_t i = 0; i < std::min<size_t> (2, t.size()); ++i) h.push_back (t[i]);
+    }
+    std::stable_sort (h.begin(), h.end(), [] (auto& a, auto& b) { return a.gewicht > b.gewicht; });
+    if (h.empty() || h.front().gewicht < 2) neu (0, "Keine Probleme gefunden", "Alle Prüfungen bestanden. Ob es gut klingt, entscheidet dein Ohr.");
+    return h;
+}
+}

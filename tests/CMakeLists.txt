@@ -18,3 +18,9 @@ target_include_directories(Labor PRIVATE ../plugins/level)
 target_compile_definitions(Labor PRIVATE SPATZELINO_TEST=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries(Labor PRIVATE spatzelino_basis juce::juce_audio_formats juce::juce_recommended_config_flags)
 set_target_properties(Labor PROPERTIES EXCLUDE_FROM_ALL ON EXCLUDE_FROM_DEFAULT_BUILD ON)     # only for measuring by hand
+
+juce_add_console_app(MessTests PRODUCT_NAME "MessTests")
+target_sources(MessTests PRIVATE MessTests.cpp ${SPATZELINO_MESSEN})
+target_include_directories(MessTests PRIVATE ../plugins/messen)
+target_compile_definitions(MessTests PRIVATE SPATZELINO_TEST=1 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(MessTests PRIVATE spatzelino_basis juce::juce_audio_formats juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
