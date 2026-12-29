@@ -22,3 +22,29 @@ static void druck (int sekunden)
     los = false; t.join(); e.reset();
     pruefe (gut && bloecke > 100, "Druck: " + juce::String (n) + " Eingriffe waehrend " + juce::String (bloecke.load()) + " Bloecken");
 }
+
+// Broken project data: no crash, no invalid value, no loud surprise
+static void kaputt()
+{
+    LevelProzessor p; setze (p, "ride", 1); p.ladeVorlage ("leadvocal", "pop"); lerne (p, gesangTest, 15); p.bearbeite ([] (auto& b) { b.hand.push_back ({ 9, 10, 2, false }); b.teile = { { 0, 1, 0 }, { 8, 4, 1 } }; b.offen = { 7 }; }); p.wendeAn(); p.kopiereAB();
+    juce::MemoryBlock m; p.getStateInformation (m); const auto t = juce::AudioProcessor::getXmlFromBinary (m.getData(), (int) m.getSize())->toString();
+    std::mt19937 z (11); int geladen = 0; bool gut = true;
+    for (int r = 0; r < 300; ++r)
+    {
+        auto s = t.toStdString();
+        for (int k = 0; k < 1 + (int) (z() % 6); ++k)
+        {
+            size_t i = z() % s.size();
+            switch (z() % 4)
+            {
+                case 0: s[i] = (char) ('0' + z() % 75); break; case 1: s.erase (i, z() % 40); break;
+                case 2: { const auto q = s.find ("=\"", i); if (q != std::string::npos) { const auto e = s.find ('"', q + 2); if (e != std::string::npos && e - q < 60) { static const char* w[] = { "nan", "inf", "-1e300", "1e300", "", "-1", "999999999999" }; s.replace (q + 2, e - q - 2, w[z() % 7]); } } break; }
+                default: s.insert (i, s.substr (z() % s.size(), z() % 60));
+            }
+        }
+        const auto x = juce::parseXML (juce::String (s)); if (x == nullptr) continue;
+        juce::MemoryBlock b; juce::AudioProcessor::copyXmlToBinary (*x, b); LevelProzessor q; q.setStateInformation (b.getData(), (int) b.getSize()); ++geladen;
+        const auto o = spieleAb<float> (q, gesangTest, 1.5, 512, 48000, 8.5); for (int i = 0; i < o.getNumSamples(); ++i) if (! std::isfinite (o.getSample (0, i)) || std::abs (o.getSample (0, i)) > 300) gut = false;
+    }
+    pruefe (gut && geladen > 30, "Beschaedigte Projektdaten: " + juce::String (geladen) + " Varianten geladen, kein Absturz, kein ungueltiger Ton");
+}

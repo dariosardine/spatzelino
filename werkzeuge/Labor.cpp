@@ -43,7 +43,8 @@ int main (int n, char** v)
             const auto* vo = Vorlagen::erkenne (f.getFileNameWithoutExtension().fromFirstOccurrenceOf ("_", false, false)); if (vo == nullptr) vo = Vorlagen::instrument ("unbekannt");
             p.ladeVorlage (vo->id, v[2]);
             juce::AudioBuffer<float> b (kan, 1024); juce::MidiBuffer m; std::unique_ptr<juce::AudioFormatWriter> w;
-            if (juce::String (v[3]) != "-") { juce::WavAudioFormat wf; auto z = juce::File (v[3]).getChildFile (f.getFileNameWithoutExtension() + ".wav"); z.deleteFile(); w.reset (wf.createWriterFor (new juce::FileOutputStream (z), r->sampleRate, (unsigned) kan, 32, {}, 0)); }
+            if (juce::String (v[3]) == "bild") {}
+            else if (juce::String (v[3]) != "-") { juce::WavAudioFormat wf; auto z = juce::File (v[3]).getChildFile (f.getFileNameWithoutExtension() + ".wav"); z.deleteFile(); w.reset (wf.createWriterFor (new juce::FileOutputStream (z), r->sampleRate, (unsigned) kan, 32, {}, 0)); }
             int passtNicht = 0;
             for (int lauf = 0; lauf < 2; ++lauf)
             {
@@ -54,6 +55,12 @@ int main (int n, char** v)
                     if (lauf == 1) { passtNicht += p.lage.load() == LevelProzessor::passtNicht ? 1 : 0; if (w != nullptr) w->writeFromAudioSampleBuffer (b, 0, 1024); }
                 }
                 if (lauf == 0) { p.beendeLernen(); p.wendeAn(); }
+            }
+            if (juce::String (v[3]) == "bild")
+            {
+                p.werte.getParameter ("atmer")->setValueNotifyingHost (0.8f); p.rechneJetzt(); if (p.platzNummer() >= 0) Verzeichnis::kopf().plaetze[p.platzNummer()].kanalName.schreibe (f.getFileNameWithoutExtension().toRawUTF8());
+                std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor()); for (int q = 0; q < 6; ++q) juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
+                juce::File z ("/tmp/fenster_" + f.getFileNameWithoutExtension() + ".png"); z.deleteFile(); juce::FileOutputStream o (z); juce::PNGImageFormat png; png.writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.3f), o);
             }
             const auto e = p.ergebnis(); const auto fa = p.fahrt();
             double hoch = 0, runter = 0, vor = 0, nach = 0, still = 0, darin = -200; Schwankung g; int atmer = 0;
