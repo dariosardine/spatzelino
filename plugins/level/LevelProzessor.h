@@ -1,11 +1,12 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "fundament/HostDaten.h"
-#include "klangkern/Pegelmessung.h"
+#include "klangkern/Fahrt.h"
+#include <set>
 
-// Spatzelino Level, phase 1: measure, fixed gain, protection of the peaks.
+// Spatzelino Level: measure, fixed gain, ride along the song position, silence in pauses.
 // Basic rules: without a click the sound never changes; at 0 dB the samples are not touched at all.
-class LevelProzessor final : public juce::AudioProcessor, private juce::Timer
+class LevelProzessor final : public juce::AudioProcessor, private juce::Timer, private juce::AudioProcessorValueTreeState::Listener
 {
 public:
     static constexpr int klangversion = 1;       // raise it only if the sound of old projects would change
@@ -44,7 +45,7 @@ public:
     juce::AudioProcessorValueTreeState werte;
     double wert (const char* id) const { return (double) werte.getRawParameterValue (id)->load(); }
 
-    void lerneNeu();                             // waits for playback, then measures
+    void lerneNeu (bool nurAbschnitt = false);   // waits for playback, then measures. Section: everything that is not played stays
     void beendeLernen();
     bool lernt() const noexcept { return lerner.laeuft(); }
     bool vorlaeufig() const noexcept { return lerner.laeuft(); }
@@ -54,6 +55,49 @@ public:
     Pegel::Ergebnis ergebnis() const;            // calculated from the learned points and the controls
     bool wendeAn();                              // sets the gain (or notes the pre-gain), false = locked or nothing to do
     double preGain() const noexcept { return preEingerechnet; }
+
+    // What the user marks by hand. Never changed in place: every edit makes a new one, so undo is one pointer.
+    struct Bearbeitung
+    {
+        std::vector<Pegel::Korrektur> hand; std::vector<Pegel::Songteil> teile; std::vector<double> offen;
+        double messVon = 0, messBis = 0;         // measured section
+    };
+    std::shared_ptr<const Bearbeitung> bearbeitung() const { return edits; }
+    void bearbeite (std::function<void (Bearbeitung&)>);        // makes a history step
+
+    // The learned data that is in use. A new learning replaces it only after "Anwenden".
+    struct Gelernt
+    {
+        std::unique_ptr<Pegel::Lerner> punkte; Pegel::Lerner::Filter filter; double gain = 0; int stand = 0;
+        juce::MemoryBlock gepackt;
+        Pegel::Analyse analyse; double empfindlichkeit = -1; bool lauterer = true;
+    };
+    std::shared_ptr<const Pegel::Fahrt> fahrt() const { return aktiveFahrt; }         // null = nothing applied
+    std::shared_ptr<Gelernt> angewendet() const { return inBenutzung; }
+    bool neuesNichtAngewendet() const { return hatGelernt() && ! lernt() && (inBenutzung == nullptr || inBenutzung->stand != datenStand.load()); }
+    void rechneJetzt() { rechneKurve(); }
+    void nimmKurveWeg();                         // back to the fixed gain only
+    Pegel::FahrtVorgaben vorgaben() const;
+    double lautheitsUnterschied() const;         // dB, after minus before, for a fair comparison
+
+    enum Hoeren { normal, differenz, vorherGleichLaut };
+    std::atomic<int> hoeren { normal };          // never saved, never in an export
+    std::atomic<double> vorherFaktor { 1 };
+
+    enum KurvenLage { keineKurve, kurveWirkt, keinePosition, nimmtAuf, passtNicht, steht };
+    std::atomic<int> lage { keineKurve };
+    std::atomic<float> jetztRide { 0 }, jetztOffen { 1 };
+    std::atomic<double> jetztSekunde { 0 };
+    std::atomic<int> passtNichtBei { -1 };       // second in the song where the track first differed
+
+    // A/B memory
+    int abPlatz() const noexcept { return ab; }
+    void wechsleAB();
+    void kopiereAB();
+
+    // locks for single controls: a preset leaves them alone
+    bool hatSchloss (const juce::String& id) const { return schloesser.count (id) > 0; }
+    void setzeSchloss (const juce::String& id, bool an) { if (an) schloesser.insert (id); else schloesser.erase (id); }
 
     bool gesperrt() const noexcept { return sperre; }
     void setzeSperre (bool s) { sperre = s; }
@@ -83,7 +127,20 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout parameter();
     double sollFaktor (bool umgangen) const noexcept;
 
-    struct Stand { std::vector<float> w; double pre; bool operator== (const Stand& o) const { return w == o.w && juce::exactlyEqual (pre, o.pre); } };
+    void parameterChanged (const juce::String&, float) override { kurveAlt.store (true); }
+    void rechneKurve();                          // any thread but the audio thread (offline rendering may)
+    void setzeFahrt (std::shared_ptr<const Pegel::Fahrt>);
+    template <typename T> void spieleKurve (juce::AudioBuffer<T>&, int kanaele, const Pegel::Fahrt*, double fest, std::int64_t pos, bool mitRide, bool mitPausen);
+    template <typename T> void vergleiche (const juce::AudioBuffer<T>&, int kanaele, const Pegel::Fahrt&, std::int64_t pos, bool stumm);
+    juce::MemoryBlock packe (const Pegel::Lerner&) const;
+    void schreibe (juce::XmlElement&, const Pegel::Lerner&, const Pegel::Lerner::Filter&, const juce::MemoryBlock&) const;
+    bool lies (const juce::XmlElement&, Pegel::Lerner&, Pegel::Lerner::Filter&) const;
+
+    struct Stand
+    {
+        std::vector<float> w; double pre; std::shared_ptr<Gelernt> g; std::shared_ptr<const Bearbeitung> b;
+        bool operator== (const Stand& o) const { return w == o.w && juce::exactlyEqual (pre, o.pre) && g == o.g && b == o.b; }
+    };
     Stand jetzt() const;
     void stelleHer (const Stand&);
 
@@ -91,7 +148,7 @@ private:
     const std::uint64_t besitzer = Verzeichnis::neueId();
     int platz = -1;
     juce::AudioProcessorParameter* bypass = nullptr;
-    std::atomic<float>* pGain = nullptr; std::atomic<float>* pRaster = nullptr; std::atomic<float>* pBypass = nullptr;
+    std::atomic<float>* pGain = nullptr; std::atomic<float>* pRaster = nullptr; std::atomic<float>* pBypass = nullptr; std::atomic<float>* pRide = nullptr; std::atomic<float>* pStille = nullptr;
 
     juce::CriticalSection zustandSperre;
     juce::String projektId = juce::Uuid().toDashedString(), instanzId = juce::Uuid().toDashedString();
@@ -99,14 +156,28 @@ private:
     std::atomic<bool> sperre { false };
     Pegel::Lerner::Filter gelerntMit;
     std::vector<Stand> verlauf; int stelle = -1;
+    Stand abStand[2]; int ab = 0;
+    std::set<juce::String> schloesser;
+
+    std::shared_ptr<Gelernt> inBenutzung;
+    std::shared_ptr<const Bearbeitung> edits = std::make_shared<Bearbeitung>();
+    std::shared_ptr<const Pegel::Fahrt> aktiveFahrt;
+    juce::CriticalSection rechenSperre;
+    std::vector<std::shared_ptr<const Pegel::Fahrt>> alteFahrten;                     // freed when the audio thread has let go
+    std::atomic<const Pegel::Fahrt*> fahrtFuerAudio { nullptr }, audioLiest { nullptr };
+    std::atomic<bool> kurveAlt { false };
 
     // audio thread
-    double faktor = 1, schritt = 0, zielFaktor = 1; int rampe = 0, rampenLaenge = 960;
+    double faktor = 1, zielFest = 1, rest = 0, restSchritt = 0; int restLaenge = 0, rampenLaenge = 960;
+    const Pegel::Fahrt* letzteFahrt = nullptr; int letzteArt = 0;
+    std::int64_t erwartet = -1; bool lief = false;
+    struct { Pegel::Leser ride, hand, pausen, atmer; } leser;
+    int vBlock = -1, vGezaehlt = 0; float vSpitze = 0; unsigned vFalsch = 0; int vAktiv = 0; bool vPasst = true;
     std::atomic<bool> frisch { true }; std::int64_t freieZeit = 0;
     std::atomic<bool> laeuft { false };
     std::atomic<std::int64_t> letztePosition { 0 };
     double rate = 48000;
     bool warAmSpielen = false; int stillSeit = 0;
-    juce::MemoryBlock gepackt; int gepacktFuer = -1; std::atomic<int> datenStand { 0 };
+    juce::MemoryBlock gepackt; int gepacktFuer = -1; std::atomic<int> datenStand { 0 }; int uhr = 0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LevelProzessor)
 };

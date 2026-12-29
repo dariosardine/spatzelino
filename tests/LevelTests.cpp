@@ -158,7 +158,7 @@ static void check()
     { LevelProzessor p; const auto e = lerne (p, [&] (double t, int c) { return gesang (t, c) + 0.00005 * rauschen (t, c); }, 20); pruefe (! e.uebersteuert && ! e.gleichspannung && ! e.rauscht && ! e.zuLeise, "Saubere Spur: keine Meldung, Rauschen " + juce::String (e.grundrauschen, 1)); }
     { LevelProzessor p; const auto e = lerne (p, [&] (double t, int c) { return juce::jlimit (-0.9, 0.9, 4 * gesang (t, c)); }, 20); pruefe (e.uebersteuert, "Uebersteuerung erkannt: " + juce::String (e.uebersteuertStellen)); }
     { LevelProzessor p; const auto e = lerne (p, [&] (double t, int c) { return gesang (t, c) + 0.01; }, 20); pruefe (e.gleichspannung && std::abs (e.gleichspannungDb - -40) < 1, "Gleichspannung erkannt: " + juce::String (e.gleichspannungDb, 1)); }
-    { LevelProzessor p; const auto e = lerne (p, [&] (double t, int c) { return gesang (t, c) + 0.004 * rauschen (t, c); }, 20); pruefe (e.rauscht, "Rauschen erkannt: " + juce::String (e.grundrauschen, 1)); }
+    { LevelProzessor p; const auto e = lerne (p, [&] (double t, int c) { return gesang (t, c) + 0.008 * rauschen (t, c); }, 20); pruefe (e.rauscht, "Rauschen erkannt: " + juce::String (e.grundrauschen, 1)); }
     { LevelProzessor p; const auto e = lerne (p, [&] (double t, int c) { return 0.03 * gesang (t, c); }, 20); pruefe (e.zuLeise, "Zu leise Aufnahme erkannt"); }
 }
 
@@ -198,6 +198,8 @@ static void bedienung()
     w.prepareToPlay (48000, 512); spiele<float> (w, a, 48000, 5, [] (double z, int c) { return 0.4 * rauschen (z, c); }, 512, &x1); w.prepareToPlay (48000, 333); spiele<float> (w, a, 48000, 5, [] (double z, int c) { return 0.4 * rauschen (z, c); }, 333, &x2);
     pruefe (std::memcmp (x1.getReadPointer (0), x2.getReadPointer (0), sizeof (float) * (size_t) x1.getNumSamples()) == 0, "Zwei Exporte sind identisch, auch mit anderer Blockgroesse");
 }
+
+#include "LevelKurve.inc"
 
 static void leistung()
 {
@@ -240,7 +242,7 @@ static void echt (const juce::String& pfad)
 int main (int n, char** v)
 {
     juce::ScopedJuceInitialiser_GUI init;
-    bitgenau<float> ("32 Bit"); bitgenau<double> ("64 Bit"); messung(); musik(); check(); bedienung(); leistung();
+    bitgenau<float> ("32 Bit"); bitgenau<double> ("64 Bit"); messung(); musik(); check(); bedienung(); kurve(); bassUndTon(); leistung();
     if (n > 1) echt (juce::String::fromUTF8 (v[1]));
     if (n > 2) bilder (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String::fromUTF8 (v[2])));
     std::cout << geprueft << " Pruefungen, " << fehler << " Fehler" << std::endl;

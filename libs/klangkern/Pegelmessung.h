@@ -29,6 +29,10 @@ namespace Pegel
         std::atomic<float> quadrat[2], betrag[2]; // mean square and mean absolute value per channel
         std::atomic<float> spitze;                // highest sample of both channels, unfiltered
         std::atomic<float> k;                     // K-weighted mean square, sum of the channels
+        std::atomic<float> hoch;                  // mean square above 5 kHz (S sounds)
+        std::atomic<float> tief;                  // mean square below 200 Hz (closeness to the microphone)
+        std::atomic<float> ton;                   // 0 noise .. 1 clear pitch, looks about 30 ms back
+        std::atomic<float> hz;                    // pitch 30..500 Hz, 0 = none
         std::atomic<std::uint8_t> gueltig;
     };
 
@@ -50,7 +54,7 @@ namespace Pegel
 
         ~Lerner();
         void vorbereiten (double abtastrate);                    // not while audio runs
-        void starte (const Filter&, int kanaele, double abPosition);   // other thread
+        void starte (const Filter&, int kanaele, double abPosition, bool behalten = false);   // other thread; behalten = only a section is learned again
         void stoppe() noexcept { lernt.store (false); }
         bool laeuft() const noexcept { return lernt.load(); }
         void pflegeSpeicher();                                   // other thread, a few times per second
@@ -89,13 +93,17 @@ namespace Pegel
         int gezaehlt = 0, sollLaenge = 0;
         double q[2] {}, b[2] {}, kq = 0, sp = 0, dc[2] {}, vorher[2] {};
         int gleich[2] {};
-        Biquad tief[2], scharf[2], k1[2], k2[2];
+        Biquad tief[2], scharf[2], k1[2], k2[2], hp[2], lp[2], dezi1, dezi2;
+        double hq = 0, tq = 0;
+        std::array<float, 512> ring {}; int ringPos = 0, teiler = 11, teilZaehler = 0;
+        void tonhoehe (float& staerke, float& hz) const noexcept;
         double sAnteil = 0; bool lowAn = false;
     };
 
     struct Vorgaben
     {
         double ziel = -18, anteil = 0.1, spitzenGrenze = -6, toleranz = 0, jetzigerGain = 0, preGain = 0;
+        double von = 0, bis = 0;         // s, measure only this section; bis <= von = the whole song
         bool spitzenSchutz = true, raster = false, lautererKanal = true;
         Messwert messwert = Messwert::rms;
         Messart messart = Messart::durchschnitt;
@@ -111,6 +119,10 @@ namespace Pegel
         double leise = stille, laut = stille;   // 10 % and 95 % of the active time (RMS 300 ms)
         double grundrauschen = stille;   // level in the pauses, silence = no pause heard
         double gain = 0;                 // proposal
+        bool nurRauschen = false;        // too soft to be a recording: nothing is proposed
+        double spitzeBei = -1;           // s, position of the highest peak
+        double ohneSpitze = 0;           // proposal if the few highest moments were repaired (single peak)
+        bool einzelneSpitze = false;
         bool spitzeBremst = false, inToleranz = false, amAnschlag = false;
         double fehltZumZiel = 0;         // how far below the target because of the protection
         bool uebersteuert = false, gleichspannung = false, rauscht = false, zuLeise = false;
@@ -124,7 +136,8 @@ namespace Pegel
 
     // Compact form for the project file: 16 bit in steps of 0.01 dB
     std::vector<std::int16_t> packe (const Lerner&);
-    bool entpacke (Lerner&, const std::int16_t*, size_t);
+    int spalten (const Lerner&, bool alt = false);
+    bool entpacke (Lerner&, const std::int16_t*, size_t, bool alt = false);   // alt = format of phase 1, without pitch and bands
 
     // The gain itself
     constexpr double rasterDb = 6.020599913279624;               // factor 2

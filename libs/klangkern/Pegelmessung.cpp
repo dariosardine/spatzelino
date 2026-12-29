@@ -58,10 +58,10 @@ Punkt* Lerner::erzwinge (int i)
     return s.load() + i % proStueck;
 }
 
-void Lerner::starte (const Filter& f, int kanaele, double abPosition)
+void Lerner::starte (const Filter& f, int kanaele, double abPosition, bool behalten)
 {
     lernt.store (false);
-    leere();
+    if (! behalten) leere();
     filter = f;
     kanalzahl.store (kanaele);
     const int i = (int) std::clamp (abPosition / rate * proSekunde, 0.0, (double) (proStueck * maxStuecke - 1));
@@ -95,7 +95,40 @@ void Lerner::setzeAufnahme (const Aufnahme& a) noexcept
 
 void Lerner::setzeFilterZurueck() noexcept
 {
-    for (int c = 0; c < 2; ++c) { tief[c].leer(); scharf[c].leer(); k1[c].leer(); k2[c].leer(); vorher[c] = 0; gleich[c] = 0; }
+    for (int c = 0; c < 2; ++c) { tief[c].leer(); scharf[c].leer(); k1[c].leer(); k2[c].leer(); hp[c].leer(); lp[c].leer(); vorher[c] = 0; gleich[c] = 0; }
+    dezi1.leer(); dezi2.leer(); ring.fill (0); hq = tq = 0; teilZaehler = 0;
+}
+
+// Normalised autocorrelation of the last 85 ms at about 4 kHz: how periodic is the sound, and how low?
+void Lerner::tonhoehe (float& staerke, float& hz) const noexcept
+{
+    constexpr int fenster = 208, kMin = 8, kMax = 134;
+    float x[fenster + kMax];
+    for (int i = 0; i < fenster + kMax; ++i) x[i] = ring[(size_t) ((ringPos - (fenster + kMax) + i) & 511)];
+    const float* a = x + kMax;
+    float ea = 0; for (int i = 0; i < fenster; ++i) ea += a[i] * a[i];
+    staerke = hz = 0;
+    if (ea < fenster * 1e-9f) return;                    // below -90 dBFS
+    float eb = 0; for (int i = 0; i < fenster; ++i) eb += a[i - kMin + 1] * a[i - kMin + 1];
+    float r[kMax + 1] {};
+    float beste = 0;
+    for (int k = kMin; k < kMax; ++k)
+    {
+        eb += a[-k] * a[-k] - a[fenster - k] * a[fenster - k];
+        const float* v = a - k; float s = 0;
+        for (int i = 0; i < fenster; ++i) s += a[i] * v[i];
+        r[k] = s / std::sqrt (ea * std::max (eb, 1e-12f));
+        beste = std::max (beste, r[k]);
+    }
+    staerke = std::min (1.0f, beste);
+    if (beste < 0.5f) return;
+    for (int k = kMin + 1; k < kMax - 1; ++k)              // the first strong peak, not a multiple of it
+        if (r[k] > 0.9f * beste && r[k] >= r[k - 1] && r[k] >= r[k + 1])
+        {
+            const float n = r[k - 1] - 2 * r[k] + r[k + 1], d = n < 0 ? 0.5f * (r[k - 1] - r[k + 1]) / n : 0;
+            hz = (float) (rate / teiler) / ((float) k + d);
+            return;
+        }
 }
 
 void Lerner::neuerPunkt() noexcept
@@ -108,14 +141,19 @@ void Lerner::neuerPunkt() noexcept
             for (int c = 0; c < 2; ++c) { p->quadrat[c].store ((float) (q[c] * n), std::memory_order_relaxed); p->betrag[c].store ((float) (b[c] * n), std::memory_order_relaxed); }
             p->spitze.store ((float) sp, std::memory_order_relaxed);
             p->k.store ((float) (kq * n), std::memory_order_relaxed);
+            p->hoch.store ((float) (hq * n), std::memory_order_relaxed);
+            p->tief.store ((float) (tq * n), std::memory_order_relaxed);
+            float st, hz; tonhoehe (st, hz);
+            p->ton.store (st, std::memory_order_relaxed); p->hz.store (hz, std::memory_order_relaxed);
             p->gueltig.store (1, std::memory_order_release);
             if ((int) index + 1 > letzter.load (std::memory_order_relaxed)) letzter.store ((int) index + 1);
         }
         for (int c = 0; c < 2; ++c) summe[c].store (summe[c].load (std::memory_order_relaxed) + dc[c], std::memory_order_relaxed);
         anzahl.fetch_add (gezaehlt, std::memory_order_relaxed);
-        for (int c = 0; c < 2; ++c) { tief[c].entrauschen(); scharf[c].entrauschen(); k1[c].entrauschen(); k2[c].entrauschen(); }
+        for (int c = 0; c < 2; ++c) { tief[c].entrauschen(); scharf[c].entrauschen(); k1[c].entrauschen(); k2[c].entrauschen(); hp[c].entrauschen(); lp[c].entrauschen(); }
+        dezi1.entrauschen(); dezi2.entrauschen();
     }
-    q[0] = q[1] = b[0] = b[1] = kq = sp = dc[0] = dc[1] = 0;
+    q[0] = q[1] = b[0] = b[1] = kq = sp = hq = tq = dc[0] = dc[1] = 0;
     gezaehlt = 0;
 }
 
@@ -129,7 +167,8 @@ template <typename T> void Lerner::verarbeite (const T* const* ein, int kanaele,
         meineEpoche = e;
         erwartet = -1;
         lowAn = filter.lowCut; sAnteil = filter.sLaute;
-        for (int c = 0; c < 2; ++c) { tief[c] = hochpass (filter.lowCutHz, rate); scharf[c] = tiefpass (5000, rate); k1[c] = kStufe1 (rate); k2[c] = kStufe2 (rate); }
+        for (int c = 0; c < 2; ++c) { tief[c] = hochpass (filter.lowCutHz, rate); scharf[c] = tiefpass (5000, rate); k1[c] = kStufe1 (rate); k2[c] = kStufe2 (rate); hp[c] = hochpass (5000, rate); lp[c] = tiefpass (200, rate); }
+        teiler = std::max (1, (int) std::lround (rate / 4000)); dezi1 = dezi2 = tiefpass (1000, rate);
     }
     if (position != erwartet) { setzeFilterZurueck(); index = -1; q[0] = q[1] = b[0] = b[1] = kq = sp = dc[0] = dc[1] = 0; gezaehlt = 0; }
     erwartet = position + samples;
@@ -175,7 +214,14 @@ template <typename T> void Lerner::verarbeite (const T* const* ein, int kanaele,
                 const double kk = k2[c] (k1[c] (y));
                 ks += kk * kk;
             }
+            for (int i = n; i < bis; ++i) { const double h = hp[c] ((double) x[i]), t = lp[c] ((double) x[i]); hq += h * h / kanaele; tq += t * t / kanaele; }
             q[c] += qs; b[c] += bs; kq += ks; dc[c] += ds; sp = s; vorher[c] = alt; gleich[c] = lauf;
+        }
+        for (int i = n; i < bis; ++i)
+        {
+            const double m = kanaele > 1 ? 0.5 * ((double) ein[0][i] + (double) ein[1][i]) : (double) ein[0][i];
+            const double d = dezi2 (dezi1 (m));
+            if (++teilZaehler >= teiler) { teilZaehler = 0; ring[(size_t) ringPos] = (float) d; ringPos = (ringPos + 1) & 511; }
         }
         gezaehlt += bis - n;
         n = bis;
@@ -210,11 +256,11 @@ namespace
     {
         struct P { double q[2], b[2], s, k; bool g; };
         std::vector<P> p;
-        explicit Reihe (const Lerner& l)
+        explicit Reihe (const Lerner& l, double von = 0, double bis = 0)
         {
-            const int n = l.ende();
-            p.resize ((size_t) n, P { { 0, 0 }, { 0, 0 }, 0, 0, false });
-            for (int i = 0; i < n; ++i)
+            const int n = bis > von ? std::min (l.ende(), (int) std::lround (bis * proSekunde)) : l.ende();
+            p.resize ((size_t) std::max (0, n), P { { 0, 0 }, { 0, 0 }, 0, 0, false });
+            for (int i = bis > von ? std::max (0, (int) std::lround (von * proSekunde)) : 0; i < n; ++i)
                 if (auto* x = l.punkt (i); x != nullptr && x->gueltig.load (std::memory_order_acquire) != 0)
                     p[(size_t) i] = { { x->quadrat[0].load(), x->quadrat[1].load() }, { x->betrag[0].load(), x->betrag[1].load() }, x->spitze.load(), x->k.load(), true };
         }
@@ -319,7 +365,7 @@ double lufs (const Lerner& l, Messwert m, double anteil) { return lufsVon (Reihe
 Ergebnis werteAus (const Lerner& l, const Vorgaben& v)
 {
     Ergebnis e;
-    const Reihe r (l);
+    const Reihe r (l, v.von, v.bis);
     const auto auf = l.aufnahme();
     const bool stereo = auf.kanaele > 1;
     const auto quadrat = [&] (const Reihe::P& p) { return ! stereo ? p.q[0] : v.lautererKanal ? 0.0 : 0.5 * (p.q[0] + p.q[1]); };
@@ -336,7 +382,7 @@ Ergebnis werteAus (const Lerner& l, const Vorgaben& v)
     const auto aktiv = nurAktive (rms, 100);
 
     double spitze = 0; size_t gehoert = 0;
-    for (auto& p : r.p) if (p.g) { spitze = std::max (spitze, p.s); ++gehoert; }
+    for (size_t i = 0; i < r.p.size(); ++i) if (auto& p = r.p[i]; p.g) { if (p.s > spitze) { spitze = p.s; e.spitzeBei = (double) i / proSekunde; } ++gehoert; }
     e.gehoertSekunden = (double) gehoert / proSekunde;
     e.aktivSekunden = bezug (rms, 100) > -90 ? (double) aktiv.size() / proSekunde : 0.0;
     e.hoechsteSpitze = inDb (spitze) + v.preGain;
@@ -388,10 +434,12 @@ Ergebnis werteAus (const Lerner& l, const Vorgaben& v)
         if (pause.size() >= 100)
         {
             e.grundrauschen = perzentil (pause, 0.25) + v.preGain;
-            e.rauscht = e.laut - e.grundrauschen < 45;
+            e.rauscht = e.laut - e.grundrauschen < 35;
         }
     }
 
+    // nobody sings or plays at -60 dBFS: an empty channel would get its noise lifted by 48 dB
+    if (e.aktivSekunden > 0 && e.laut < -60 && e.hoechsteSpitze < -45) { e.nurRauschen = true; e.genug = false; }
     if (! e.genug) return e;
     double g = v.ziel - e.gemessen;
     if (std::abs (g - v.jetzigerGain) <= v.toleranz + 1e-9 && v.toleranz > 0) { g = v.jetzigerGain; e.inToleranz = true; }
@@ -402,8 +450,14 @@ Ergebnis werteAus (const Lerner& l, const Vorgaben& v)
     if (schutz && e.hoechsteSpitze + g > grenze + 1e-9)
     {
         const double vorher = g;
-        g = grenze - e.hoechsteSpitze;
-        g = v.raster ? std::floor (g / rasterDb + 1e-9) * rasterDb : std::floor (g * 100 + 1e-7) / 100;
+        const auto bremse = [&] (double s) { const double x = grenze - s; return v.raster ? std::floor (x / rasterDb + 1e-9) * rasterDb : std::floor (x * 100 + 1e-7) / 100; };
+        g = bremse (e.hoechsteSpitze);
+        // is it one single moment that stops everything? then the second highest place tells what would be possible
+        const auto bei = (std::ptrdiff_t) std::lround (e.spitzeBei * proSekunde);
+        double zweite = 0;
+        for (std::ptrdiff_t i = 0; i < (std::ptrdiff_t) r.p.size(); ++i) if (r.p[(size_t) i].g && std::abs (i - bei) > 25) zweite = std::max (zweite, r.p[(size_t) i].s);
+        e.ohneSpitze = std::min (vorher, bremse (inDb (zweite) + v.preGain));
+        e.einzelneSpitze = e.ohneSpitze - g >= 2.0;
         e.spitzeBremst = true; e.inToleranz = false;
         e.fehltZumZiel = vorher - g;
     }
@@ -415,39 +469,53 @@ Ergebnis werteAus (const Lerner& l, const Vorgaben& v)
 //==============================================================================
 static std::int16_t db16 (double db) { return (std::int16_t) std::lround (std::clamp (db, -300.0, 300.0) * 100); }
 
+int spalten (const Lerner& l, bool alt) { return (l.aufnahme().kanaele > 1 ? 6 : 4) + (alt ? 0 : 4); }
+
 std::vector<std::int16_t> packe (const Lerner& l)
 {
     // columns one after the other: they compress far better than mixed values
-    const int n = l.ende(), spalten = l.aufnahme().kanaele > 1 ? 6 : 4;
-    std::vector<std::int16_t> v ((size_t) (n * spalten), db16 (-300));
+    const int n = l.ende(), sp = spalten (l), haupt = sp - 4;
+    std::vector<std::int16_t> v ((size_t) (n * sp), 0);
+    std::fill (v.begin(), v.begin() + (std::ptrdiff_t) n * haupt, db16 (-300));
     for (int i = 0; i < n; ++i)
         if (auto* p = l.punkt (i); p != nullptr && p->gueltig.load() != 0)
         {
             const double w[6] = { energieDb (p->quadrat[0].load()), inDb (p->betrag[0].load()), inDb (p->spitze.load()), energieDb (p->k.load()), energieDb (p->quadrat[1].load()), inDb (p->betrag[1].load()) };
-            for (int s = 0; s < spalten; ++s) v[(size_t) (s * n + i)] = db16 (w[s]);
+            for (int s = 0; s < haupt; ++s) v[(size_t) (s * n + i)] = db16 (w[s]);
+            // the helpers are coarser: half a dB, 2 % and a quarter tone are enough and save space
+            const auto halb = [] (float w2) { return (std::int16_t) std::lround (std::max (-150.0, energieDb (w2)) * 2); };
+            const float hz = p->hz.load();
+            const std::int16_t h[4] = { halb (p->hoch.load()), halb (p->tief.load()), (std::int16_t) std::lround (p->ton.load() * 50), (std::int16_t) (hz > 1 ? std::lround (24 * std::log2 (hz)) : 0) };
+            for (int s = 0; s < 4; ++s) v[(size_t) ((haupt + s) * n + i)] = h[s];
         }
     // difference to the previous value
-    for (int s = 0; s < spalten; ++s)
+    for (int s = 0; s < sp; ++s)
         for (int i = n - 1; i > 0; --i) v[(size_t) (s * n + i)] = (std::int16_t) ((std::uint16_t) v[(size_t) (s * n + i)] - (std::uint16_t) v[(size_t) (s * n + i - 1)]);
     return v;
 }
 
-bool entpacke (Lerner& l, const std::int16_t* d, size_t laenge)
+bool entpacke (Lerner& l, const std::int16_t* d, size_t laenge, bool alt)
 {
-    const int spalten = l.aufnahme().kanaele > 1 ? 6 : 4;
-    if (laenge % (size_t) spalten != 0 || laenge / (size_t) spalten > (size_t) (proStueck * maxStuecke)) return false;
-    const int n = (int) (laenge / (size_t) spalten);
-    std::uint16_t w[6] {};
+    const int sp = spalten (l, alt), haupt = alt ? sp : sp - 4;
+    if (laenge % (size_t) sp != 0 || laenge / (size_t) sp > (size_t) (proStueck * maxStuecke)) return false;
+    const int n = (int) (laenge / (size_t) sp);
+    std::uint16_t w[10] {};
     for (int i = 0; i < n; ++i)
     {
-        for (int s = 0; s < spalten; ++s) w[s] = (std::uint16_t) (w[s] + (std::uint16_t) d[s * n + i]);
+        for (int s = 0; s < sp; ++s) w[s] = (std::uint16_t) (w[s] + (std::uint16_t) d[s * n + i]);
         auto db = [&w] (int s) { return (std::int16_t) w[s] / 100.0; };
         if (db (0) <= -299) continue;
         auto* p = l.erzwinge (i);
         auto e = [&] (int s) { return db (s) <= stille ? 0.0f : (float) std::pow (10.0, db (s) / 10); };
         auto a = [&] (int s) { return db (s) <= stille ? 0.0f : (float) std::pow (10.0, db (s) / 20); };
         p->quadrat[0].store (e (0)); p->betrag[0].store (a (1)); p->spitze.store (a (2)); p->k.store (e (3));
-        p->quadrat[1].store (spalten > 4 ? e (4) : 0.0f); p->betrag[1].store (spalten > 4 ? a (5) : 0.0f);
+        p->quadrat[1].store (haupt > 4 ? e (4) : 0.0f); p->betrag[1].store (haupt > 4 ? a (5) : 0.0f);
+        if (! alt)
+        {
+            const auto h = [&] (int s) { return (double) (std::int16_t) w[haupt + s]; };
+            const auto halb = [&] (int s) { return h (s) <= -299 ? 0.0f : (float) std::pow (10.0, h (s) / 20); };
+            p->hoch.store (halb (0)); p->tief.store (halb (1)); p->ton.store ((float) (h (2) / 50)); p->hz.store (h (3) > 0 ? (float) std::pow (2.0, h (3) / 24) : 0.0f);
+        }
         p->gueltig.store (1);
     }
     l.setzeEnde (n);
