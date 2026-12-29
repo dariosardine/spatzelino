@@ -13,3 +13,23 @@
 **29.12.2026: Pre-Gain in Cubase automatisch setzen ist möglich, aber nicht gebaut.** Die MIDI-Remote-Schnittstelle von Cubase kennt den Pre-Gain eines Kanals (`mPreFilter.mGain`). Ein Plugin erreicht sie nur über einen MIDI-Anschluss, unter Windows also über einen virtuellen MIDI-Treiber als Zusatzprogramm. Dazu käme die Zuordnung der Kanäle über Bänke. Der Pre-Gain-Modus zeigt deshalb weiter den Wert zum Eintragen.
 
 **29.12.2026: nur echte Stereopaare werden vorgeschlagen** (L/R, links/rechts). Kick In und Out oder Snare oben und unten bleiben einzeln, koppeln geht von Hand.
+
+## Messen (29.12.2026)
+
+**Ein Fenster mit zehn Seiten, keine vielen kleinen Plugins.** Alle Anzeigen lesen dieselbe Messung, darum widersprechen sie sich nie. Eine freie Seite und ein zweites Fenster decken den Rest ab.
+
+**Der Audioteil schreibt nur in einen Ringspeicher.** Ein einziger Rechenfaden für alle Instanzen misst im Hintergrund. Im Export leert der Audioteil den Ring selbst, damit auch bei schneller Ausgabe nichts fehlt.
+
+**Gemessen wird nach Songposition, nicht nach Zeit.** Wer nur den Refrain neu abspielt, ersetzt nur den Refrain. Lautheit, Umfang und Bericht gelten immer für den ganzen Song.
+
+**Hören ist nie im Export und wird nie gespeichert.** Mono, Seite, Bereich, Referenz und Testton gibt es nur bei offenem Fenster.
+
+**Ogg-Probe mit echtem Vorbis, AAC und Opus nicht.** Vorbis ist in JUCE enthalten, für AAC und Opus kämen fremde Bibliotheken mit eigenen Lizenzen dazu.
+
+**Kein Surround, kein eigenes PDF.** Du produzierst in Stereo; der HTML-Bericht lässt sich aus jedem Browser als PDF drucken.
+
+**Eingebauter Zielbereich „Deine Musiksammlung“.** Mittelwerte aus 169 zufällig gewählten Songs der Sammlung, nur Zahlen, kein Ton, keine Titel. Ein Anhaltspunkt für fertige, gemasterte Musik, kein Ziel für einen Mix.
+
+**Brummen wird nur in echten Pausen gesucht.** Sonst hält das Messgerät jeden Bass bei 50 Hz für Brummen.
+
+**Hinweise mit Grenze:** höchstens die wichtigsten, und Zahlen stehen nie als Urteil da.

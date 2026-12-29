@@ -4,6 +4,7 @@ using namespace Look; using namespace Mess; using namespace Zeichne;
 namespace
 {
 juce::Colour ampel (int g) { return g >= 3 ? C::warn : g == 2 ? C::amber : g == 1 ? C::muted : C::value; }
+static bool istSumme (const juce::String& n) { const auto s = n.toLowerCase(); return s.contains ("out") || s.contains ("master") || s.contains ("summe") || s.contains ("bus") || s.contains ("group"); }
 struct Liste_ : juce::Component                        // scrolling content that is drawn by a function
 {
     std::function<void (juce::Graphics&, juce::Rectangle<float>)> f; std::function<void (juce::Point<float>, bool)> klick;
@@ -80,7 +81,7 @@ struct Schlaege : Rollbar
     struct S { double t; float db; double hz; double aus; }; std::vector<S> l; int stand = -1; Tonart ta; bool hat = false;
     void rechne()
     {
-        if (stand == b.nummer) return; stand = b.nummer; l.clear(); hat = false; std::array<double, 12> su {}; for (auto* q : MessProzessor::alle()) { std::lock_guard sl (q->kern.schloss); const auto c = chroma (q->kern.song, 0, q->kern.song.size()); for (size_t i = 0; i < 12; ++i) su[i] += c[i]; } if (const auto t = tonarten (su); ! t.empty()) { ta = t[0]; hat = true; }      // all tracks together decide about the key
+        if (stand == b.nummer) return; stand = b.nummer; l.clear(); hat = false; std::array<double, 12> su {}; bool haupt = false; for (auto* q : MessProzessor::alle()) { std::lock_guard sl (q->kern.schloss); const auto c = chroma (q->kern.song, 0, q->kern.song.size()); double n = 0; for (double x : c) n += x; if (istSumme (q->spurname()) && n > 0) { su = c; haupt = true; } else if (! haupt) for (size_t i = 0; i < 12; ++i) su[i] += c[i]; } if (const auto t = tonarten (su); ! t.empty()) { ta = t[0]; hat = true; }      // the master decides about the key, without one all tracks together
         for (size_t i = 0; i < b.schlaege.size() && l.size() < 400; ++i) { auto& a = b.schlaege[i]; const double bis = i + 1 < b.schlaege.size() ? b.schlaege[i + 1].t : a.t + 3; std::vector<double> h; for (auto k = (size_t) (a.t * 10) + 2; k < b.karte.size() && (double) k / 10 < juce::jmin (bis, a.t + 1.2); ++k) if (b.karte[k].da && b.karte[k].sicher > 0.75f && b.karte[k].hz > 25 && b.karte[k].hz < 250) h.push_back (b.karte[k].hz); double hz = 0; if (! h.empty()) { std::nth_element (h.begin(), h.begin() + (std::ptrdiff_t) h.size() / 2, h.end()); hz = h[h.size() / 2]; } double aus = 0; const auto w0 = (size_t) (a.t * 100); float ho = -200; for (size_t k = w0; k < b.wellen.size() && (double) k / 100 < bis; ++k) { const auto& w = b.wellen[k]; const float d = juce::jmax (bandDb (w.farbe[0]), bandDb (w.farbe[1])); ho = juce::jmax (ho, d); if (d > ho - 20) aus = (double) k / 100 - a.t; } l.push_back ({ a.t, a.db, hz, aus }); }
     }
     float hoehe (float) override { rechne(); return 24 + 21.0f * (float) juce::jmax<size_t> (1, l.size()); }
@@ -197,7 +198,7 @@ struct Balance_ : Rollbar
 {
     struct S { juce::String name; juce::Colour f; Werte w; bool stimme; }; std::vector<S> l; int stand = -1; double stimmeDb = -200; std::vector<Zeile> ze; double text_ = 0; juce::uint32 wann = 0;
     Balance_ (MessProzessor& pr, Blick& bl) : Rollbar (pr, bl, "Balance der Spuren", "Lautheit jeder Spur mit Spatzelino Messen, im Vergleich zur lautesten. Gemessen wird dort, wo das Plugin liegt: Vor dem Fader zählt der Fader nicht mit. Für die echte Balance leg es in Cubase in einen Slot nach dem Fader.\nGesang: Abstand zur Musik und geschätzte Verständlichkeit jeder Zeile. Das Verfahren stammt aus der Sprachforschung und ist für Gesang nur ein Anhaltspunkt.") {}
-    static bool istStimme (const juce::String& n) { const auto s = n.toLowerCase(); for (auto* w : { "voc", "vox", "gesang", "stimme", "lead v", "adlib", "chor", "sing" }) if (s.contains (w)) return true; return false; } static bool istSumme (const juce::String& n) { const auto s = n.toLowerCase(); return s.contains ("out") || s.contains ("master") || s.contains ("summe") || s.contains ("bus") || s.contains ("group"); }
+    static bool istStimme (const juce::String& n) { const auto s = n.toLowerCase(); for (auto* w : { "voc", "vox", "gesang", "stimme", "lead v", "adlib", "chor", "sing" }) if (s.contains (w)) return true; return false; } 
     void rechne()
     {
         const auto jetzt = juce::Time::getMillisecondCounter(); if (stand >= 0 && (stand == b.nummer || jetzt - wann < 2500)) return; stand = b.nummer; wann = jetzt; l.clear(); ze.clear(); std::vector<std::vector<Zelle>> rest; std::vector<Zelle> st; double es = 0, er = 0;

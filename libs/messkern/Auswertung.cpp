@@ -88,23 +88,20 @@ Klangbild klangbild (const std::vector<Zelle>& z, size_t von, size_t bis)
 std::array<double, 12> chroma (const std::vector<Zelle>& z, size_t von, size_t bis)
 {
     std::array<double, 12> c {}; bis = std::min (bis, z.size());
-    for (size_t i = von; i < bis; ++i) if (z[i].da && z[i].q[0] + z[i].q[1] > 2e-6) for (int k = 0; k < 12; ++k) c[(size_t) k] += z[i].chroma[k] / 255.0;
+    for (size_t i = von; i < bis; ++i) if (z[i].da && z[i].q[0] + z[i].q[1] > 2e-6) { double s = 0; for (auto q : z[i].chroma) s += q; if (s > 0) for (int k = 0; k < 12; ++k) c[(size_t) k] += z[i].chroma[k] / s; }      // every moment counts the same
     return c;
 }
 std::vector<Tonart> tonarten (const std::array<double, 12>& c)
 {
-    // three published sets of profiles vote: Krumhansl-Kessler, Temperley, Albrecht-Shanahan
-    static const double p[3][2][12] = {
-        { { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 }, { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 } },
-        { { .748, .060, .488, .082, .670, .460, .096, .715, .104, .366, .057, .400 }, { .712, .084, .474, .618, .049, .460, .105, .747, .404, .067, .133, .330 } },
-        { { .238, .006, .111, .006, .137, .094, .016, .214, .009, .080, .008, .081 }, { .220, .006, .104, .123, .019, .103, .012, .214, .062, .022, .061, .052 } } };
+    // profiles of Albrecht and Shanahan (2013), measured from nearly 1000 pieces; they were the best of four published sets on real songs
+    static const double p[2][12] = { { .238, .006, .111, .006, .137, .094, .016, .214, .009, .080, .008, .081 }, { .220, .006, .104, .123, .019, .103, .012, .214, .062, .022, .061, .052 } };
     double mc = 0; for (double x : c) mc += x / 12; double vc = 0; for (double x : c) vc += (x - mc) * (x - mc);
     std::vector<Tonart> r; if (vc < 1e-12) return r;
     double summe = 0;
     for (int g = 0; g < 24; ++g)
     {
         double s = 0;
-        for (auto& satz : p) { const auto* q = satz[g / 12]; double mq = 0, vq = 0, x = 0; for (int k = 0; k < 12; ++k) mq += q[k] / 12; for (int k = 0; k < 12; ++k) { const double d = q[k] - mq; vq += d * d; x += d * (c[(size_t) ((k + g) % 12)] - mc); } s += x / std::sqrt (vq * vc) / 3; }
+        { const auto* q = p[g / 12]; double mq = 0, vq = 0, x = 0; for (int k = 0; k < 12; ++k) mq += q[k] / 12; for (int k = 0; k < 12; ++k) { const double d = q[k] - mq; vq += d * d; x += d * (c[(size_t) ((k + g) % 12)] - mc); } s = x / std::sqrt (vq * vc); }
         const double a = std::exp (12 * s); summe += a; r.push_back ({ g % 12, g >= 12, a });
     }
     for (auto& t : r) t.anteil /= summe;
