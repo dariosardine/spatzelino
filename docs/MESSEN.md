@@ -1,6 +1,6 @@
 # Spatzelino Messen
 
-**Stand 29.12.2026:** fertig gebaut und in Cubase 15 geprüft. Offen: Verlauf der Gain Reduction (braucht Dynamik), Vorschlag an Stage, Übernahme in die Songkarte, Surround, AAC- und Opus-Probe.
+**Stand 29.12.2026:** fertig gebaut und in Cubase 15 geprüft. Offen: Verlauf der Gain Reduction (braucht Dynamik), Stage muss Balance.xml noch lesen, EQ, Dynamik und Master müssen Zielbereich.xml und Songkarte.xml noch lesen, Surround.
 
 Auftrag (29.12.2026, 08:44): komplett autonom bauen, testen, in Cubase prüfen, Bericht mit Bildern. Keine Rückfragen.
 Planungsdokument: Claude-Doc 1d9352d2-5522-41ba-990b-6b32242debd0, Knoten 87735007-72a3 (33 Funktionen).

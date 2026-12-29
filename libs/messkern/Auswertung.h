@@ -42,7 +42,7 @@ struct PruefDaten
 };
 std::vector<Hinweis> pruefe (const PruefDaten&);
 // Which track is behind a problem of the master? 1 range of frequencies, 2 peak, 3 clip, 4 click, 5 drop-out, 6 side signal, 7 side signal in the bass, 8 one-sided, 9 DC
-struct Spurdatei { std::string name; const std::vector<Zelle>* song; const std::vector<Ereignis>* ereignisse; double gleich; };
+struct Spurdatei { std::string name; const std::vector<Zelle>* song; const std::vector<Ereignis>* ereignisse; double gleich; double db = 0; };       // db = way into the mix
 std::string verursacher (const Hinweis&, const std::vector<Spurdatei>&);
 void sucheBrummen (const std::array<float, spalten>& ruhe, double laut, double& hz, double& ueber);     // laut = level of the music, dBFS
 

@@ -4,7 +4,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "fundament/HostDaten.h"
 #include "fundament/Spurdaten.h"
-#include "messkern/Auswertung.h"
+#include "messkern/Mischung.h"
 
 // Spatzelino Messen: only looks. The sound passes untouched, bit for bit, with no latency.
 // The one exception is the section "Hoeren" (mono, solo of a range, reference, test tone): it has to be
@@ -80,7 +80,7 @@ public:
 
     // a file checked from start to end, faster than real time
     struct Datei { bool da = false; juce::String name, format; Mess::Werte w; std::vector<Mess::Zelle> song; std::vector<Mess::Welle> wellen; std::vector<Mess::Ereignis> ereignisse; double rate = 0, sekunden = 0, stillAnfang = 0, stillEnde = 0, gleich = 0; int bits = 0, kanaele = 0; Mess::Klangbild bild; std::array<double, 12> chroma {}; Mess::Tempo tempo;
-        juce::String pfad, codec, dekodiert, tagGain; bool verlustfrei = false, tagDa = false; double tagDb = 0, gleichK[2] {}; juce::int64 bytes = 0, samples = 0; int bitsBenutzt = 0; Mess::Inhalt inhalt; std::vector<juce::uint8> fein[2]; static constexpr int feinN = 900; struct Ogg { int kbit; double spitze, lufs; }; std::vector<Ogg> ogg; };
+        juce::String pfad, codec, dekodiert, tagGain; bool verlustfrei = false, tagDa = false; double tagDb = 0, gleichK[2] {}; juce::int64 bytes = 0, samples = 0; int bitsBenutzt = 0; Mess::Inhalt inhalt; std::vector<juce::uint8> fein[2]; static constexpr int feinN = 900; struct Ogg { int kbit; double spitze, lufs; bool aac = false; }; std::vector<Ogg> ogg; };
     static void oggProbe (const juce::File&, Datei&);      // encode for real and measure again
     std::shared_ptr<const Datei> datei; void pruefeDatei (const juce::File&);
     static bool analysiere (const juce::File&, Datei&, bool mitOgg, std::shared_ptr<juce::AudioBuffer<float>>* ton = nullptr, std::vector<Mess::Anschlag>* schlaege = nullptr);
@@ -94,6 +94,13 @@ public:
     std::vector<Standbild> standbilder;
     struct Teil { double ab; juce::String name; };
     std::vector<Teil> eigeneTeile; std::vector<Teil> teile() const;                                      // own ones, else the ones from Level
+
+    // all tracks together, see Gesamtbild.cpp. Message thread only.
+    struct Mischung { struct Spur { juce::String name, id; juce::Colour farbe; int rolle = 0; Mess::Werte w; std::shared_ptr<const std::vector<Mess::Zelle>> song; double db = 0; bool sicher = false; }; std::vector<Spur> l; double guete = 0; bool hatSumme = false; std::vector<Mess::Mixspur> spuren() const; };
+    static std::shared_ptr<const Mischung> mischung (bool frisch = false); static bool istSumme (const juce::String&); int rolle() const;
+    const Mess::Tempoverlauf& tempoverlauf (const std::vector<Mess::Anschlag>&); Mess::Tempoverlauf tempoV; double tempoStand = -1; juce::uint32 tempoWann = 0, tempoPause = 0;      // refreshed at most every 3 s
+    static double vorschlag (const Mess::Rollenwert&); void gibBalanceWeiter (const Mischung&, const std::array<Mess::Rollenwert, Mess::rollenZahl>&) const;
+    struct Songkarte { int ton = -1; double bpm = 0; }; static Songkarte songkarte(); void setzeSongkarte (Songkarte);      // key 0..11 major, 12..23 minor; agreed on by hand, valid for all tracks
 
     // the other instances of this project
     static std::vector<MessProzessor*> alle();

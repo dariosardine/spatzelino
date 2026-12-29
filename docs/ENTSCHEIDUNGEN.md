@@ -33,3 +33,7 @@
 **Brummen wird nur in echten Pausen gesucht.** Sonst hält das Messgerät jeden Bass bei 50 Hz für Brummen.
 
 **Hinweise mit Grenze:** höchstens die wichtigsten, und Zahlen stehen nie als Urteil da.
+
+**29.12.2026, Nachtrag Messen: Fader werden ausgerechnet, nicht erfragt.** VST3 gibt Plugins den Faderstand nicht. Die Energien aller Spuren müssen in jedem Moment und jedem Frequenzbereich die Summe ergeben, daraus folgt der Weg jeder Spur in den Mix (libs/messkern/Mischung.cpp). Wo das nicht eindeutig ist, steht ein Strich statt einer Zahl.
+
+**Tonart und Tempo legt Dario fest, nicht das Plugin.** Die Messung schlägt vor, ein Klick übernimmt. Die Songkarte liegt im Cubase-Projekt und als Songkarte.xml für die anderen Plugins, der Vorschlag für Stage als Balance.xml. Beide Dateien ändern nie von selbst einen Klang.

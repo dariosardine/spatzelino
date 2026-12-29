@@ -35,9 +35,12 @@ target_sources(spatzelino_basis INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/klangkern/Fahrt.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/oberflaeche/Look.cpp)
 set(SPATZELINO_MESSEN)
-foreach(q libs/messkern/Rechnen libs/messkern/Messwerk libs/messkern/Auswertung plugins/messen/MessProzessor plugins/messen/MessFenster plugins/messen/Anzeigen plugins/messen/AnzeigenMehr plugins/messen/Bericht plugins/messen/Analyse)
+foreach(q libs/messkern/Rechnen libs/messkern/Messwerk libs/messkern/Auswertung libs/messkern/Mischung plugins/messen/MessProzessor plugins/messen/MessFenster plugins/messen/Anzeigen plugins/messen/AnzeigenMehr plugins/messen/Bericht plugins/messen/Analyse plugins/messen/Gesamtbild plugins/messen/AacProbe)
     list(APPEND SPATZELINO_MESSEN ${CMAKE_CURRENT_SOURCE_DIR}/${q}.cpp)
 endforeach()
+if (WIN32)
+    target_link_libraries(spatzelino_basis INTERFACE mfuuid ole32)      # AAC test in Messen
+endif()
 target_link_libraries(spatzelino_basis INTERFACE SpatzelinoResources juce::juce_audio_utils juce::juce_dsp)
 
 add_subdirectory(plugins/testplugin)

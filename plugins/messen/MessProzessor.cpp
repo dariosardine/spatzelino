@@ -1,6 +1,7 @@
 #include <random>
 #include "MessProzessor.h"
 #include "MessFenster.h"
+#include "AacProbe.h"
 #include "Sammlung.h"
 #define U8(x) juce::String::fromUTF8 (x)
 using namespace Mess;
@@ -261,6 +262,16 @@ void MessProzessor::oggProbe (const juce::File& f, Datei& d)
             Messwerk n; n.vorbereiten (d.rate); n.nurPegel = true; if (std::unique_ptr<juce::AudioFormatReader> l (formate().createReaderFor (tmp)); l != nullptr) { for (juce::int64 p = 0; p < l->lengthInSamples; p += b.getNumSamples()) { const int z = (int) juce::jmin<juce::int64> (b.getNumSamples(), l->lengthInSamples - p); l->read (&b, 0, z, p, true, true); fuettere (n, b, p, z); } const auto w = werteAus (n.song, 0, n.song.size()); d.ogg.push_back ({ kb, w.spitze(), w.i }); }
             tmp.deleteFile();
         }
+        // the same with AAC, the way of YouTube and Apple Music; the encoder of Windows goes up to 192 kbit/s
+        for (int kb : { 128, 192 })
+        {
+            const auto tmp = juce::File::createTempFile (".m4a"); juce::int64 p = 0, q = 0; Messwerk n; n.vorbereiten (d.rate); n.nurPegel = true; juce::AudioBuffer<float> x (2, 16384);
+            const bool ok = aacProbe (tmp.getFullPathName().toWideCharPointer(), (int) d.rate, kb,
+                [&] (float* o, int hoechstens) { const int z = (int) juce::jmin<juce::int64> (hoechstens, x.getNumSamples(), r->lengthInSamples - p); if (z <= 0) return 0; r->read (&x, 0, z, p, true, true); if (r->numChannels == 1) x.copyFrom (1, 0, x, 0, 0, z); for (int i = 0; i < z; ++i) { o[2 * i] = x.getSample (0, i); o[2 * i + 1] = x.getSample (1, i); } p += z; return z; },
+                [&] (const float* i, int z) { for (int a = 0; a < z; a += b.getNumSamples()) { const int m = juce::jmin (b.getNumSamples(), z - a); for (int k = 0; k < m; ++k) { b.setSample (0, k, i[2 * (a + k)]); b.setSample (1, k, i[2 * (a + k) + 1]); } fuettere (n, b, q, m); q += m; } return true; });
+            tmp.deleteFile(); if (! ok) break;
+            const auto w = werteAus (n.song, 0, n.song.size()); d.ogg.push_back ({ kb, w.spitze(), w.i, true });
+        }
     }
 }
 void MessProzessor::pruefeDatei (const juce::File& f)
@@ -375,6 +386,9 @@ void MessProzessor::getStateInformation (juce::MemoryBlock& m)
                 sp ([&] (const Zelle& c) { z.writeFloat (c.k); }); sp ([&] (const Zelle& c) { z.writeFloat (c.lr); }); sp ([&] (const Zelle& c) { z.writeShort ((short) c.clips); }); sp ([&] (const Zelle& c) { z.writeFloat (c.hz); }); sp ([&] (const Zelle& c) { z.writeFloat (c.sicher); }); sp ([&] (const Zelle& c) { z.writeFloat (c.bpm); });
                 for (int b = 0; b < baender; ++b) { sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.band[b]); }); sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.seite[b]); }); sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.links[b]); }); } for (int b = 0; b < 8; ++b) sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.phase[b]); }); for (int b = 0; b < 12; ++b) sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.chroma[b]); }); }
             { juce::String e; for (size_t i = 0; i < juce::jmin<size_t> (500, kern.ereignisse.size()); ++i) { const auto& q = kern.ereignisse[i]; e << (int) q.art << " " << juce::String (q.t, 4) << " " << juce::String (q.wert, 2) << " "; } x.setAttribute ("ereignisse", e.trimEnd()); }
+            {   // the attacks: key, tempo and timing are there again after loading
+                juce::MemoryOutputStream o2; { juce::GZIPCompressorOutputStream z (o2, 6); const auto na = juce::jmin<size_t> (20000, kern.anschlaege.size()); z.writeInt ((int) na); for (size_t i = 0; i < na; ++i) z.writeDouble (kern.anschlaege[i].t); for (size_t i = 0; i < na; ++i) { const auto& q = kern.anschlaege[i]; z.writeFloat (q.db); z.writeFloat (q.ppq); z.writeFloat (q.bpm); } } x.setAttribute ("anschlaege", juce::Base64::toBase64 (o2.getData(), o2.getDataSize()));
+            }
             auto* c = x.createNewChildElement ("Song"); c->setAttribute ("rate", kern.rate); c->addTextElement (juce::Base64::toBase64 (o.getData(), o.getDataSize()));
         }
     }
@@ -404,6 +418,11 @@ void MessProzessor::setStateInformation (const void* d, int n)
             for (int b = 0; b < baender; ++b) { sp ([&, b] (Zelle& q) { q.band[b] = (std::uint8_t) z.readByte(); }); sp ([&, b] (Zelle& q) { q.seite[b] = (std::uint8_t) z.readByte(); }); sp ([&, b] (Zelle& q) { q.links[b] = (std::uint8_t) z.readByte(); }); } for (int b = 0; b < 8; ++b) sp ([&, b] (Zelle& q) { q.phase[b] = (std::int8_t) z.readByte(); }); for (int b = 0; b < 12; ++b) sp ([&, b] (Zelle& q) { q.chroma[b] = (std::uint8_t) z.readByte(); });
             const double r = c->getDoubleAttribute ("rate", 48000); if (r > 7000 && r < 800000 && std::abs (r - kern.rate) > 0.5) kern.vorbereiten (r);
             const std::lock_guard k (kern.schloss); kern.song = std::move (s); ++kern.stand; kern.ereignisse.clear(); const auto e = juce::StringArray::fromTokens (x->getStringAttribute ("ereignisse"), " ", {}); for (int j = 0; j + 2 < e.size() && j < 1500; j += 3) if (const int art = e[j].getIntValue(); art >= 0 && art <= (int) Fehler::spitze) { const double t = e[j + 1].getDoubleValue(); const float w = e[j + 2].getFloatValue(); if (t >= 0 && t < 36000 && std::isfinite (w)) kern.ereignisse.push_back ({ (Fehler) art, t, w }); }
+            kern.anschlaege.clear(); if (juce::MemoryOutputStream o2; x->hasAttribute ("anschlaege") && juce::Base64::convertFromBase64 (o2, x->getStringAttribute ("anschlaege")))
+            {
+                juce::MemoryInputStream i2 (o2.getData(), o2.getDataSize(), false); juce::GZIPDecompressorInputStream z2 (i2); const int na = juce::jlimit (0, 20000, z2.readInt()); std::vector<Anschlag> a ((size_t) na); double vor = -1; bool gut = true;
+                for (auto& q : a) { q.t = z2.readDouble(); gut = gut && std::isfinite (q.t) && q.t >= vor && q.t < 36000; vor = q.t; } for (auto& q : a) { q.db = z2.readFloat(); q.ppq = z2.readFloat(); q.bpm = z2.readFloat(); gut = gut && std::isfinite (q.db) && std::isfinite (q.ppq) && std::isfinite (q.bpm); } if (gut) kern.anschlaege = std::move (a);
+            }
         }
     }
     uebernimm(); ++refStand;

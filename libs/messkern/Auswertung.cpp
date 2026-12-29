@@ -388,6 +388,7 @@ void sucheBrummen (const std::array<float, spalten>& ruhe, double laut, double& 
     }
 }
 static std::string z (double v, int st = 1) { char b[64]; std::snprintf (b, sizeof b, "%.*f", st, v); std::string s (b); for (auto& c : s) if (c == '.') c = ','; if (! s.empty() && s[0] == '-') s = "\xe2\x88\x92" + s.substr (1); return s; }
+static double dbA_ (double db) { return std::pow (10.0, db / 20); }
 std::string verursacher (const Hinweis& h, const std::vector<Spurdatei>& spuren)
 {
     std::vector<std::pair<double, const Spurdatei*>> l; double summe = 0; static std::array<double, 256> en = [] { std::array<double, 256> e; e[0] = 0; for (int v = 1; v < 256; ++v) e[(size_t) v] = enDb (bandDb ((std::uint8_t) v)); return e; }();
@@ -405,6 +406,7 @@ std::string verursacher (const Hinweis& h, const std::vector<Spurdatei>& spuren)
             case 9: x = std::abs (s.gleich) > 0.0005 ? std::abs (s.gleich) : 0; break;
             default: return {};
         }
+        if (s.db != 0 && (h.art < 3 || h.art > 5)) x *= h.art == 2 || h.art == 9 ? dbA_ (s.db) : enDb (s.db);
         if (x > 1e-9) { l.push_back ({ x, &s }); summe += x; }
     }
     if (l.empty()) return {}; std::sort (l.begin(), l.end(), [] (auto& a, auto& b) { return a.first > b.first; }); const auto& e = l[0]; const auto pro = [summe] (double x) { return " (" + z (100 * x / summe, 0) + " %)"; };

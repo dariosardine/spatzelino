@@ -9,13 +9,12 @@ std::vector<Hinweis> MessProzessor::pruefung()
     { const std::lock_guard sl (kern.schloss); d.w = werteAus (kern.song, 0, songEnde (kern.song)); d.bild = klangbild (kern.song, 0, kern.song.size()); d.ereignisse = kern.ereignisse; d.gleichspannung = std::abs (kern.gleich[0]) > std::abs (kern.gleich[1]) ? kern.gleich[0] : kern.gleich[1]; d.rate = kern.rate; ruhe = kern.ruhe; double n = 0; d.phase.fill (0); for (auto& c : kern.song) if (c.da && c.band[14] + c.band[16] > 120) { for (int i = 0; i < 8; ++i) d.phase[(size_t) i] += c.phase[i] / 100.0; ++n; } for (auto& p : d.phase) p = n > 20 ? p / n : -9; }
     sucheBrummen (ruhe, d.w.rmsLaut, d.brummen, d.brummDb); d.ziel = z.da && art < 2 ? &z : nullptr; d.summe = art < 2; d.fertig = art == 1; d.tpGrenze = tpGrenze(); const int zi = (int) zahl ("lufsZiel", 0); d.lufsZiel = zi > 0 ? -32 + zi : 0; if (std::abs (d.gleichspannung) < 0.001) d.gleichspannung = 0; auto h = pruefe (d);
     // on the master: name the track behind the problem, as far as it has its own Spatzelino Messen
-    const auto istSumme = [] (const juce::String& n) { const auto s = n.toLowerCase(); return s.contains ("out") || s.contains ("master") || s.contains ("summe") || s.contains ("bus") || s.contains ("group"); };
     if (art < 2 && std::any_of (h.begin(), h.end(), [] (auto& x) { return x.art > 0; }) && istSumme (spurname()))
     {
         const auto jetzt = juce::Time::getMillisecondCounter(); bool neu = ursachen.empty() || jetzt - ursachenZeit > 3000; for (auto& x : h) neu = neu || (x.art > 0 && ursachen.count (x.titel) == 0);
         if (! neu) { for (auto& x : h) if (x.art > 0 && ! ursachen[x.titel].empty()) x.text += " " + ursachen[x.titel]; return h; }
-        ursachenZeit = jetzt; ursachen.clear(); std::vector<Spurdatei> l; std::vector<std::unique_ptr<std::vector<Zelle>>> a; std::vector<std::unique_ptr<std::vector<Ereignis>>> e;
-        for (auto* q : alle()) { if (q == this || istSumme (q->spurname())) continue; const std::lock_guard sl (q->kern.schloss); a.push_back (std::make_unique<std::vector<Zelle>> (q->kern.song)); e.push_back (std::make_unique<std::vector<Ereignis>> (q->kern.ereignisse)); l.push_back ({ q->spurname().toStdString(), a.back().get(), e.back().get(), q->kern.gleich[0] + q->kern.gleich[1] }); }
+        ursachenZeit = jetzt; ursachen.clear(); std::vector<Spurdatei> l; std::vector<std::unique_ptr<std::vector<Ereignis>>> e; const auto m = mischung();
+        for (auto& t : m->l) for (auto* q : alle()) if (q != this && q->instanzId == t.id) { const std::lock_guard sl (q->kern.schloss); e.push_back (std::make_unique<std::vector<Ereignis>> (q->kern.ereignisse)); l.push_back ({ t.name.toStdString(), t.song.get(), e.back().get(), q->kern.gleich[0] + q->kern.gleich[1], t.db }); }
         for (auto& x : h) if (x.art > 0) { const auto v = verursacher (x, l); ursachen[x.titel] = v; if (! v.empty()) x.text += " " + v; }
     }
     return h;

@@ -14,7 +14,7 @@ struct Blick
     std::vector<float> rohL, rohR;               // newest last
     // slower
     Mess::Werte seit, song; std::vector<Mess::Zelle> karte; std::vector<Mess::Welle> wellen; std::vector<Mess::Anschlag> schlaege; std::vector<Mess::Ereignis> ereignisse; std::vector<Mess::Kurz> strom;
-    std::vector<float> songM, songS; Mess::Klangbild bild, ziel; std::vector<MessProzessor::Teil> teile; std::vector<Mess::Tonart> tonarten; Mess::Tempo tempo; std::vector<Mess::Hinweis> hinweise; Mess::Ausklang ausklang; double brummen = 0, brummDb = 0;
+    std::vector<float> songM, songS; Mess::Klangbild bild, ziel; std::vector<MessProzessor::Teil> teile; std::vector<Mess::Tonart> tonarten; Mess::Tempo tempo; std::vector<Mess::Hinweis> hinweise; Mess::Ausklang ausklang; Mess::Hallanteil hall; double brummen = 0, brummDb = 0;
     int nummer = 0;                              // counts the slow updates
     double auswahlVon = 0, auswahlBis = 0; Mess::Werte auswahl;                                       // section marked with the mouse
 };
