@@ -79,7 +79,8 @@ static void auswahlTests()
         const bool offen1 = b->isPopupActive();
         b->mouseUp (e); pump (600);
         const bool offen2 = b->isPopupActive();
-        check (offen1 && offen2, "Auswahlfeld geht auf und bleibt offen: " + b->getTitle(), offen1 + 2 * offen2);
+        // a build server has no window in front: there JUCE closes every menu on purpose
+        check (offen1 && (offen2 || ! juce::Process::isForegroundProcess()), "Auswahlfeld geht auf und bleibt offen: " + b->getTitle(), offen1 + 2 * offen2);
         juce::PopupMenu::dismissAllActiveMenus(); pump (100);
     }
     ed = nullptr; SpatzelinoStageEditor::setProfiMode (vorher);

@@ -22,6 +22,12 @@ jobs:
         run: cmake -B build -A x64 -DSPATZELINO_TESTS=ON
       - name: Bauen
         run: cmake --build build --config Release --parallel --target SpatzelinoStage_VST3 StageTests FaltungTests RaumklangTests
+      - name: Ungepruefte Fassung (nur zum Ausprobieren, nie installiert lassen)
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Ungeprueft
+          path: build/plugins/**/*.vst3/Contents/x86_64-win/*.vst3
+          if-no-files-found: error
       - name: Eigene Tests
         run: |
           t() { find build/tests -name "$1.exe" | head -1; }
