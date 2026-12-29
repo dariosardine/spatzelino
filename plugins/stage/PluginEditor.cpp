@@ -2544,8 +2544,19 @@ SpatzelinoStageEditor::SpatzelinoStageEditor (SpatzelinoStageProcessor& p)
     setupGroupPage();
     setupAutomationPage();
     setResizable (true, true);
-    setResizeLimits (1060, 740, 2200, 1500);   // the widest page (9 send knobs) fits without clipping
-    setSize (1100, 820);
+    // the size is remembered per project; the first time it fits the screen (laptops: Windows task bar
+    // and Cubase's own bar above the plugin take about 130 points)
+    const int mb = juce::jlimit (1060, 2200, (int) proc.apvts.state.getProperty ("fensterB", 1100));
+    int mh = (int) proc.apvts.state.getProperty ("fensterH", 0);
+    if (mh <= 0)
+    {
+        mh = 820;
+        if (const auto* schirm = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+            mh = juce::jmin (mh, schirm->userBounds.toNearestInt().getHeight() - 90);
+    }
+    setResizeLimits (1060, 660, 2200, 1500);   // the widest page (9 send knobs) fits without clipping
+    setSize (mb, juce::jlimit (660, 1500, mh));
+    groesseMerken = true;
     updateVisibility();
     timerCallback();
     startTimerHz (20);
@@ -3841,6 +3852,11 @@ void SpatzelinoStageEditor::paint (juce::Graphics& g)
 
 void SpatzelinoStageEditor::resized()
 {
+    if (groesseMerken)
+    {
+        proc.apvts.state.setProperty ("fensterB", getWidth(), nullptr);
+        proc.apvts.state.setProperty ("fensterH", getHeight(), nullptr);
+    }
     auto area = getLocalBounds().reduced (10);
     auto top = area.removeFromTop (44);
     auto placeChoice = [] (Choice& c, juce::Rectangle<int> r)

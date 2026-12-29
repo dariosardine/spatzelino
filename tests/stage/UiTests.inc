@@ -24,8 +24,40 @@ static bool hasIssue (const std::vector<SetupCheck::Issue>& v, const juce::Strin
     return false;
 }
 
+// every tab must be reachable with the mouse: nothing may lie on top of it, and a click must switch
+static void tabTests()
+{
+    const bool vorher = SharedStage::get().profiMode();
+    for (bool profi : { true, false })
+        for (float modus : { 0.0f, 1.0f })
+        {
+            SpatzelinoStageProcessor p; p.prepareToPlay (48000, 512); setP (p, "mode", modus); pump (50);
+            SpatzelinoStageEditor::setProfiMode (profi);
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor()); ed->setVisible (true); pump (80);
+            juce::Array<juce::TextButton*> tabs;
+            for (auto* c : ed->getChildren()) if (auto* b = dynamic_cast<juce::TextButton*> (c)) if (b->getRadioGroupId() == 77) tabs.add (b);
+            juce::String verdeckt;
+            for (auto* b : tabs)
+            {
+                auto* oben = ed->getComponentAt (b->getBounds().getCentre());
+                if (oben != b) verdeckt << b->getButtonText() << " (" << (oben != nullptr ? juce::String (typeid (*oben).name()) + " " + oben->getName() + " " + oben->getBounds().toString() : juce::String ("nichts")) << ") ";
+            }
+            check (verdeckt.isEmpty() && tabs.size() > 1, juce::String ("Reiter mit der Maus erreichbar") + (profi ? ", Profi" : ", Einfach") + (modus > 0 ? ", Hall-Return" : ", Spur") + (verdeckt.isEmpty() ? juce::String() : ": " + verdeckt), tabs.size());
+            // a real click: the button triggers, the list of tabs may not be rebuilt under it
+            if (tabs.size() > 1)
+            {
+                juce::Component::SafePointer<juce::TextButton> letzter (tabs.getLast()); const auto name = letzter->getButtonText();
+                letzter->triggerClick(); pump (120);
+                bool an = false; for (auto* c : ed->getChildren()) if (auto* b = dynamic_cast<juce::TextButton*> (c)) if (b->getRadioGroupId() == 77 && b->getButtonText() == name) an = b->getToggleState();
+                check (an, "Reiter-Klick schaltet um: " + name, an);
+            }
+        }
+    SpatzelinoStageEditor::setProfiMode (vorher);
+}
+
 static void uiTests()
 {
+    tabTests();
     const bool profiBefore = SharedStage::get().profiMode();
     // 1. Einfach / Profi pages and the hint for hidden active settings
     {

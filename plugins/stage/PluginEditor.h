@@ -407,6 +407,7 @@ private:
     juce::Path heightCurve;
     float heightCurveKey[4] { -999.0f, -999.0f, -999.0f, -999.0f };
     float heightCompDb = 0.0f;
+    bool groesseMerken = false;
     bool lastStageDrawing = false, lastFpDrawing = false, lastOverlay = false;
     std::unique_ptr<juce::FileChooser> chooser;
 
