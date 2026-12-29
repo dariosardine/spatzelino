@@ -104,7 +104,7 @@ Alte Fassung: 10.11.2026 (32 Bit). Gemessen auf Linux und Windows, dazu in Cubas
 
 | Prüfung | Ergebnis |
 |---|---|
-| Eigene Tests | 920 von 920 |
+| Eigene Tests | 922 von 922 |
 | Steinberg-Validator, pluginval Stufe 10 | ohne Fehler |
 | Neutral, 44,1 bis 768 kHz | Bit für Bit gleich, in 32 und 64 Bit |
 | Verzerrung und Rauschen, ganzer Weg | −251 dB (48 kHz), −246 dB (192 kHz), −235 dB (768 kHz) |
@@ -129,10 +129,10 @@ Ziel „höchstens 30 % mehr“ erreicht: im teuersten Fall 16 % mehr. Grund: Be
 | Ziehen auf der Bühne und Rückgängig | geht |
 | Als Kanal-Panner | auf Stereospuren bietet Cubase nur seine eigenen Panner an |
 
-Dabei gefunden und behoben:
+Dabei gefunden und behoben: Das Fenster war für den Laptop zu hoch. Es passt sich jetzt beim ersten Öffnen an und merkt
+sich seine Größe.
 
-- Auswahlfelder gingen in Cubase nicht auf. Cubase nimmt dem Plugin nach dem Klick den Tastaturfokus, JUCE schloss
-  das Menü darauf sofort. Behoben in `cmake/PatchJuce.cmake`, gilt für alle Plugins.
-- Das Fenster war für den Laptop zu hoch. Es passt sich jetzt beim ersten Öffnen an und merkt sich seine Größe.
+Fehlalarm: Reiter und Auswahlfelder rechts im Fenster schienen tot. Ursache war ein unsichtbares Fenster rechts auf dem
+Bildschirm (Fernsteuerung), nicht das Plugin. Weiter links geht alles.
 
 Nicht geprüft: Klang des neuen Halls nach Gehör, der fertige Song im Ganzen.

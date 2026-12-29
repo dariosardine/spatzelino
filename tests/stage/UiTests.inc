@@ -60,7 +60,7 @@ static void findeBoxen (juce::Component& c, juce::Array<juce::ComboBox*>& l)
     for (auto* k : c.getChildren()) { if (auto* b = dynamic_cast<juce::ComboBox*> (k)) if (b->isShowing()) l.add (b); findeBoxen (*k, l); }
 }
 
-// every choice box must open on a click and stay open (found in Cubase on 29.12.2026: no box opened)
+// every choice box must open on a click and stay open 
 static void auswahlTests()
 {
     SpatzelinoStageProcessor p; p.prepareToPlay (48000, 512); pump (50);
