@@ -161,8 +161,8 @@ std::vector<Issue> run (SpatzelinoStageProcessor& self, std::function<void()> op
                 for (int k = 0; k < Shm::maxSlots; ++k)
                     if (r->roomSpaet[(size_t) k].load() > 0 && Shm::isAlive (h.slots[k])) spaet.add (slotName (k));
                 if (! spaet.isEmpty())
-                    out.push_back ({ warning, name + T (": Hall kommt ") + juce::String (juce::roundToInt (1000.0 * r->groessteVerspaetung() / juce::jmax (1.0, r->getSampleRate()))) + T (" ms zu spät"),
-                                     T ("Cubase berechnet diesen Kanal vor den Spuren. In Cubase bei jeder Spur einen Send auf diesen Kanal anlegen und ausgeschaltet lassen, dann sitzt er exakt. Betrifft: ")
+                    out.push_back ({ warning, name + T (": Hall kommt ") + juce::String (1000.0 * r->groessteVerspaetung() / juce::jmax (1.0, r->getSampleRate()), 1).replaceCharacter ('.', ',') + T (" ms zu spät"),
+                                     T ("Cubase berechnet diesen Kanal vor den Spuren. In Cubase auf einer der Spuren einen Send auf diesen Kanal anlegen und ausgeschaltet lassen, dann sitzt er exakt. Betrifft: ")
                                          + spaet.joinIntoString (", "), {}, {} });
             }
             if (flags & Shm::flagSecondary)
@@ -427,7 +427,7 @@ void AssistantPanel::showStep (int s)
     {
         heading = T ("Schritt 3 von 4 – Wer erzeugt den Hall?");
         text = T ("Externes Hall-Plugin: direkt NACH Spatzelino einfügen und dort  ✓ Mix/Wet 100 %   ✓ Pre-Delay 0 (macht Spatzelino pro Spur)   "
-                  "✓ Cubase-Sends auf diesen Kanal anlegen, aber ausgeschaltet lassen (an = doppelter Hall).\n"
+                  "✓ keine eingeschalteten Cubase-Sends von Spuren, die schon über Spatzelino senden (sonst doppelt).\n"
                   "Eingebauter Hall: Faltung, berechnet aus Raumgröße und Material.");
         const int eng = (int) proc.apvts.getRawParameterValue ("reverbEngine")->load();
         add (T ("Externes Hall-Plugin danach"), [safe] { if (auto* a = safe.getComponent()) { a->setParam ("reverbEngine", 0.0f); a->showStep (3); } }, eng == 0);
@@ -442,7 +442,7 @@ void AssistantPanel::showStep (int s)
         const int b = (int) proc.apvts.getRawParameterValue ("bus")->load();
         text = T ("Alle Spatzelino-Spuren (auch in anderen Programmen) bekommen einen Send an Bus ") + juce::String::charToString ("ABCDEFGH"[juce::jlimit (0, 7, b)])
              + T (". Bestehende bleiben. Oder eine Hall-Vorlage – oder später in jeder Spur im Tab „Hall“.\n"
-                  "Damit der Hall exakt sitzt: in Cubase bei jeder Spur einen Send auf diesen Kanal anlegen und AUS lassen.");
+                  "Damit der Hall exakt sitzt: in Cubase auf einer Spur einen Send auf diesen Kanal anlegen und AUS lassen.");
         add (T ("Alle Spuren: Send −12 dB"), [safe, b]
         {
             SharedStage::get().commitUndoPoint();

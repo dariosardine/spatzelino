@@ -127,14 +127,15 @@ Ziel „höchstens 30 % mehr“ erreicht: im teuersten Fall 16 % mehr. Grund: Be
 | Zwei Exporte mit der neuen Fassung | Bit für Bit gleich |
 | Seite Verbund | liest Balance und Songkarte, „Alle Spuren“ setzt 3 Spuren, ein Schritt zurück |
 | Ziehen auf der Bühne und Rückgängig | geht |
+| Zwei Exporte mit eingebautem Kirchenhall | Bit für Bit gleich |
 | Als Kanal-Panner | auf Stereospuren bietet Cubase nur seine eigenen Panner an |
 
 Dabei gefunden und behoben: Das Fenster war für den Laptop zu hoch. Es passt sich jetzt beim ersten Öffnen an und merkt
 sich seine Größe.
 
-Wichtig für den Hall: Ohne Verbindung im Mixer berechnet Cubase den Hall-Kanal vor den Spuren, der Hall kommt dann zu
-spät. Mehr Sync-Puffer hilft nicht. Abhilfe: in Cubase bei jeder Spur einen Send auf den Hall-Kanal anlegen und
-ausgeschaltet lassen. Danach zeigt Stage „sample-genau“ (geprüft mit 5 Spuren). Stage misst die Verspätung jetzt, meldet
+Wichtig für den Hall: Ohne Verbindung im Mixer berechnet Cubase den Hall-Kanal vor den Spuren, der Hall kam im Test 5,8 ms
+zu spät. Mehr Sync-Puffer hilft nicht. Abhilfe: in Cubase auf einer Spur einen Send auf den Hall-Kanal anlegen und
+ausgeschaltet lassen. Gegengeprüft: mit 5, 4 und 1 Send „sample-genau“, ohne Send wieder zu spät. Stage misst die Verspätung jetzt, meldet
 sie unter „Prüfen“ und erklärt die Abhilfe im Assistenten.
 
 Fehlalarm: Reiter und Auswahlfelder rechts im Fenster schienen tot. Ursache war ein unsichtbares Fenster rechts auf dem
