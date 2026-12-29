@@ -30,6 +30,7 @@ target_include_directories(spatzelino_basis INTERFACE libs)
 target_sources(spatzelino_basis INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/fundament/Verzeichnis.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/fundament/HostDaten.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/libs/fundament/Spurdaten.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/klangkern/Pegelmessung.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/klangkern/Fahrt.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/oberflaeche/Look.cpp)

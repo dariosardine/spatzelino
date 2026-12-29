@@ -68,6 +68,13 @@ LevelBedienfeld::LevelBedienfeld (LevelProzessor& pr) : AudioProcessorEditor (pr
     baue (lowcutAn, "lowcutAn", "Mess-Low-Cut", "Tiefes Rumpeln zählt bei der Messung nicht mit.");
     baue (raster, "raster", "Verlustfrei-Raster", "Gain nur in Schritten von 6,02 dB. Dann entsteht gar keine Rundung und alles ist exakt umkehrbar. Das Ziel wird auf etwa ±3 dB getroffen.");
     baue (pregain, "pregain", "Pre-Gain-Modus", "Zeigt dir den Wert, den du in Cubase im Mixer unter Pre bei Gain einträgst. Der Gain im Plugin bleibt bei 0 dB.");
+    // extras
+    baue (live, "live", "Live-Modus", "Regelt ohne vorheriges Lernen auf die Ziellautstärke, mit den Werten aus dem Reiter Ride. Reagiert immer etwas zu spät, weil er nicht vorausschauen kann. Ist eine Kurve gelernt, gilt die Kurve.");
+    baue (musik, "musik", "Stärke", "Der Gesang folgt der Lautstärke der übrigen Spuren mit Spatzelino Level. Wird bei „Anwenden“ berechnet. Vor einem Kompressor verschiebt das den Arbeitspegel, deshalb am besten in einer Instanz am Ende der Kette.");
+    baue (musikGrenze, "musikGrenze", "Grenze", "So viel darf die Musik den Gesang höchstens verändern.");
+    baue (bass, "bass", "Stärke", "Nimmt Bass weg, wo du näher am Mikrofon warst. Das ist der einzige Filter im Plugin. An allen anderen Stellen bleibt das Signal ohne Filter.");
+    baue (bassHz, "bassHz", "Frequenz", "Unter dieser Frequenz wirkt der Bass-Ausgleich.");
+    baue (autoModus, "autoModus", "Schreiben: In Cubase bei der Spur W einschalten und den Song abspielen, dann steht der Ride als Automationsspur „Ride (Automation)“ da. Lesen: Nur noch die Automation regelt, nicht mehr die Kurve.");
     raster.b.onClick = [this] { p.rasteEin(); aktualisiere(); };
 
     knopf (lernen, "Lernen", "Danach den Song einmal abspielen oder exportieren. Beim Stoppen ist das Lernen fertig. Am Klang ändert sich dabei nichts.", [this] { if (p.lernt()) p.beendeLernen(); else p.lerneNeu(); });
@@ -83,8 +90,8 @@ LevelBedienfeld::LevelBedienfeld (LevelProzessor& pr) : AudioProcessorEditor (pr
     knopf (vorlage, "Kein Preset", "Ein Preset füllt nur die Regler aus, der Klang ändert sich erst mit „Anwenden“. Danach bleibt alles frei einstellbar.", [this] { vorlagenMenue(); });
     knopf (vorschlag, "", "Am Spurnamen erkannt. Ein Klick lädt das Preset.", [this] { if (auto* i = Vorlagen::erkenne (p.spurname())) { juce::String g; for (auto* q : Verbund::alle()) if (q->genreId().isNotEmpty()) g = q->genreId(); p.ladeVorlage (i->id, g); } });
     knopf (alleSpuren, "Alle Spuren", "Übersicht aller Spuren mit Spatzelino Level: gemeinsam lernen, anwenden, koppeln, Bericht.", [this] { zeigeAlleSpuren (! alle); });
-    static const char* rn[] = { "Ride", "Pausen und Atmer", "Messung", "Vorher und nachher" };
-    for (int i = 0; i < 4; ++i) knopf (reiter[i], U8 (rn[i]), "", [this, i] { zeigeReiter (i); });
+    static const char* rn[] = { "Ride", "Pausen", "Messung", "Vergleich", "Extras" };
+    for (int i = 0; i < 5; ++i) knopf (reiter[i], U8 (rn[i]), "", [this, i] { zeigeReiter (i); });
     knopf (hoerDiff, U8 ("Differenz hören"), "Du hörst nur das, was das Plugin verändert. Wird nie gespeichert und nie exportiert.", [this] { p.hoeren = p.hoeren == LevelProzessor::differenz ? LevelProzessor::normal : LevelProzessor::differenz; });
     knopf (hoerVorher, "Vorher, gleich laut", "Du hörst die Spur ohne Ride und Pausen, aber so laut wie das Ergebnis. So täuscht dich die Lautstärke nicht.", [this] { p.vorherFaktor = Pegel::inFaktor (p.lautheitsUnterschied()); p.hoeren = p.hoeren == LevelProzessor::vorherGleichLaut ? LevelProzessor::normal : LevelProzessor::vorherGleichLaut; });
     knopf (gewollt, "Alles gewollt", "Für Spuren, deren Schwankungen gespielt und gewollt sind: kein Ride und keine Warnung.", [this] { p.bearbeite ([] (auto& b) { b.gewollt = ! b.gewollt; }); });
@@ -147,8 +154,8 @@ void LevelBedienfeld::ordneAn()
     gain.setBounds (kPegel.getX() + 28, 366, 140, 150); ziel.setBounds (kPegel.getX() + 48, 556, 100, 106);
     gewollt.setBounds (kPegel.getX() + 16, 692, 164, 28);
     lernen.setBounds (240, 638, 166, 38); abschnitt.setBounds (414, 638, 166, 38); anwenden.setBounds (240, 682, 340, 40);
-    int rx = kRechts.getX() + 12; const int rw[] = { 74, 150, 88, 154 };
-    for (int i = 0; i < 4; ++i) { reiter[i].setBounds (rx, kRechts.getY() + 10, rw[i], 28); rx += rw[i] + 2; }
+    int rx = kRechts.getX() + 12; const int rw[] = { 80, 94, 98, 102, 90 };
+    for (int i = 0; i < 5; ++i) { reiter[i].setBounds (rx, kRechts.getY() + 10, rw[i], 28); rx += rw[i] + 2; }
     // a grid of five columns
     const int gx = kRechts.getX() + 14, gb = (kRechts.getWidth() - 28) / 5;
     auto setze = [&] (Regler& r, int spalte, int y) { r.setBounds (gx + spalte * gb, y, gb, 68); };
@@ -165,6 +172,7 @@ void LevelBedienfeld::ordneAn()
     spitzenAn.b.setBounds (gx + 254, 366, 210, 26); lowcutAn.b.setBounds (gx + 254, 398, 210, 26); raster.b.setBounds (gx + 254, 430, 210, 26);
     setze (anteil, 0, 492); setze (toleranz, 1, 492); setze (spitzen, 2, 492); setze (lowcut, 3, 492); setze (slaute, 4, 492);
     setze (vunull, 0, 594); pregain.b.setBounds (gx + 254, 616, 210, 26);
+    live.b.setBounds (gx + 4, 364, 130, 28); setze (musik, 0, 456); setze (musikGrenze, 1, 456); setze (bass, 0, 578); setze (bassHz, 1, 578); autoModus.b.setBounds (gx + 4, 682, 150, 26);
     hoerVorher.setBounds (gx + 4, 684, 200, 34); hoerDiff.setBounds (gx + 212, 684, 180, 34);
 }
 void LevelBedienfeld::zeigeReiter (int t)
@@ -174,8 +182,8 @@ void LevelBedienfeld::zeigeReiter (int t)
     zeige (0, { &ride.b, &toene.b, &tempoGleich.b, &spanne, &staerke, &weich, &dynamik, &zeitebene, &hoch, &runter, &schutz, &tempoHoch, &tempoRunter, &kSchwelle, &kRatio, &kKnie });
     zeige (1, { &stille.b, &stilleDb, &pauseSchwelle, &pauseKurz, &abstand, &schliessen, &oeffnen, &vorlauf, &nachlauf, &atmer, &atmerEmpf });
     zeige (2, { &messwert.b, &messart.b, &stereo.b, &spitzenAn.b, &lowcutAn.b, &raster.b, &pregain.b, &anteil, &toleranz, &spitzen, &lowcut, &slaute, &vunull });
-    zeige (3, { &hoerVorher, &hoerDiff });
-    for (auto* c : std::initializer_list<juce::Component*> { &leiste, &gain, &ziel, &lernen, &abschnitt, &anwenden, &gewollt, &zoomMinus, &zoomPlus, &zoomAlles, &reiter[0], &reiter[1], &reiter[2], &reiter[3] }) c->setVisible (! alle);
+    zeige (3, { &hoerVorher, &hoerDiff }); zeige (4, { &live.b, &musik, &musikGrenze, &bass, &bassHz, &autoModus.b });
+    for (auto* c : std::initializer_list<juce::Component*> { &leiste, &gain, &ziel, &lernen, &abschnitt, &anwenden, &gewollt, &zoomMinus, &zoomPlus, &zoomAlles, &reiter[0], &reiter[1], &reiter[2], &reiter[3], &reiter[4] }) c->setVisible (! alle);
     spuren.setVisible (alle);
     aktualisiere(); inhalt.repaint();
 }
@@ -301,10 +309,11 @@ void LevelBedienfeld::aktualisiere()
     auto matt = [] (juce::Component& c, bool an) { c.setAlpha (an ? 1.0f : 0.4f); };
     matt (spitzen, p.wert ("spitzenAn") > 0.5 || (int) p.wert ("messart") == 2); matt (lowcut, p.wert ("lowcutAn") > 0.5); matt (vunull, (int) p.wert ("messwert") == 1);
     const bool rideAn = p.wert ("ride") > 0.5, stilleAn = p.wert ("stille") > 0.5;
-    for (auto* r : { &spanne, &staerke, &weich, &dynamik, &zeitebene, &hoch, &runter, &schutz, &tempoHoch }) matt (*r, rideAn);
+    for (auto* r : { &spanne, &staerke, &weich, &dynamik, &zeitebene, &hoch, &runter, &schutz, &tempoHoch }) matt (*r, rideAn || p.wert ("live") > 0.5);
+    matt (musikGrenze, p.wert ("musik") > 0); matt (bassHz, p.wert ("bass") > 0);
     matt (tempoRunter, rideAn && p.wert ("tempoGleich") < 0.5); matt (atmerEmpf, p.wert ("atmer") < -0.1);
     for (auto* r : { &stilleDb, &pauseSchwelle, &pauseKurz, &abstand, &schliessen, &oeffnen, &vorlauf, &nachlauf }) matt (*r, stilleAn);
-    for (int i = 0; i < 4; ++i) reiter[i].setToggleState (tab == i, juce::dontSendNotification);
+    for (int i = 0; i < 5; ++i) reiter[i].setToggleState (tab == i, juce::dontSendNotification);
     alleSpuren.setToggleState (alle, juce::dontSendNotification);
     gewollt.setToggleState (p.bearbeitung()->gewollt, juce::dontSendNotification);
     hoerDiff.setToggleState (p.hoeren == LevelProzessor::differenz, juce::dontSendNotification); hoerVorher.setToggleState (p.hoeren == LevelProzessor::vorherGleichLaut, juce::dontSendNotification);
@@ -329,7 +338,7 @@ void LevelBedienfeld::aktualisiere()
         {
             const double g = (p.neuesNichtAngewendet() ? erg.gain : p.wert ("gain")) + p.preGain();
             schwankung = Pegel::schwankung (*k, { p.wert ("kSchwelle"), p.wert ("kRatio"), p.wert ("kKnie") }, g, rideAn && ! p.bearbeitung()->gewollt);
-            std::vector<float> a, b; for (auto& e : k->einheiten) { a.push_back (e.pegel); b.push_back (e.pegel + e.hand + (rideAn && ! p.bearbeitung()->gewollt ? e.ride : 0.0f)); }
+            std::vector<float> a, b; for (auto& e : k->einheiten) { a.push_back (e.pegel); b.push_back (e.pegel + e.hand + e.musik + (rideAn && ! p.bearbeitung()->gewollt ? e.ride : 0.0f)); }
             std::sort (a.begin(), a.end()); std::sort (b.begin(), b.end()); auto q = [] (const std::vector<float>& v, double x) { return (double) v[(size_t) (x * (double) (v.size() - 1))]; };
             vorSpanne = q (a, 0.95) - q (a, 0.05); nachSpanne = q (b, 0.95) - q (b, 0.05);
         }
@@ -390,10 +399,18 @@ void LevelBedienfeld::zeichne (juce::Graphics& g)
             g.setColour (C::line); g.fillRect (gx, 606, kRechts.getWidth() - 28, 1); g.setColour (C::muted); g.setFont (font (12.0f, 1)); g.drawText ("ATMER", gx, 612, 200, 16, juce::Justification::centredLeft);
             g.setFont (font (13.0f)); const auto* k = leiste.kurve();
             if (k != nullptr) { double s = 0; for (auto& r : k->stumm) s += r.sek(); g.drawText (juce::String ((int) k->stumm.size()) + U8 (" Pausen, zusammen ") + Zeitleiste::zeit (s) + " min", gx + 166, 368, 290, 20, juce::Justification::centredLeft); }
-            g.drawFittedText (U8 ("Atmer direkt vor einem Einsatz gelten als Gesang: Sie werden nie stumm, nur auf Wunsch leiser."), gx + 200, 642, 256, 60, juce::Justification::centredLeft, 3);
+            g.drawFittedText (U8 ("Atmer direkt vor einem Einsatz gelten als Gesang: Sie werden nie stumm, nur auf Wunsch leiser."), gx + 200, 642, 256, 60, juce::Justification::centredLeft, 3, 1.0f);
         }
         if (tab == 2) { g.setFont (font (12.5f)); g.drawText ("Messwert", gx + 4, 366, 80, 26, juce::Justification::centredLeft); g.drawText ("Messart", gx + 4, 398, 80, 26, juce::Justification::centredLeft); g.drawText ("Stereo", gx + 4, 430, 80, 26, juce::Justification::centredLeft); }
         if (tab == 3) zeichneVergleich (g);
+        if (tab == 4)
+        {
+            auto teil = [&] (int y, const char* t, const char* text, int x, int ty, int h) { if (y > 0) { g.setColour (C::line); g.fillRect (gx, y - 8, kRechts.getWidth() - 28, 1); } g.setColour (C::muted); g.setFont (font (12.0f, 1)); g.drawText (U8 (t), gx, juce::jmax (y, 0), 260, 16, juce::Justification::centredLeft); g.setFont (font (12.5f)); g.drawFittedText (U8 (text), x, ty, kRechts.getRight() - 16 - x, h, juce::Justification::centredLeft, 5, 1.0f); };
+            g.setFont (font (12.5f)); g.drawFittedText (U8 ("Regelt sofort, ohne Lernen. Immer etwas zu spät, deshalb nur eine Notlösung."), gx + 150, 360, 310, 36, juce::Justification::centredLeft, 2, 1.0f);
+            teil (418, "MUSIK-BEZUG", "Die Spur wird lauter, wo die anderen Spuren lauter sind. Rechnet mit allen angewendeten Instrumenten.", gx + 206, 452, 70);
+            teil (540, "BASS-AUSGLEICH", "Nimmt Bass weg, wo du näher am Mikrofon warst. Der einzige Filter im Plugin, wirkt nur an diesen Stellen.", gx + 206, 574, 70);
+            teil (656, "RIDE ALS AUTOMATION", "Schreiben: in Cubase W einschalten und abspielen. Danach auf Lesen stellen.", gx + 170, 676, 40);
+        }
         zeichneLernen (g);
         zeichneMarken (g);
     }
@@ -405,6 +422,7 @@ void LevelBedienfeld::zeichne (juce::Graphics& g)
     if (p.hoeren != LevelProzessor::normal) { f = C::amber; t = p.hoeren == LevelProzessor::differenz ? U8 ("Du hörst nur die Differenz") : U8 ("Du hörst die Spur vorher, gleich laut"); }
     else if (Verbund::zentral() != 0) { f = C::amber; t = U8 ("Zentral abgeschaltet: siehe Alle Spuren"); }
     else if (lage == LevelProzessor::passtNicht) { f = C::warn; t = U8 ("Der Ton passt hier nicht zum Gelernten: nur der feste Gain wirkt"); }
+    else if (lage == LevelProzessor::liveWirkt) t = U8 ("Live-Modus regelt");
     else if (lage == LevelProzessor::nimmtAuf) { f = C::amber; t = U8 ("Aufnahme läuft: nur der feste Gain wirkt"); }
     else if (lage == LevelProzessor::keinePosition) { f = C::amber; t = U8 ("Keine Songposition: nur der feste Gain wirkt"); }
     g.setColour (f); g.fillEllipse (18.0f, 746.0f, 8.0f, 8.0f); g.setFont (font (13.0f)); g.setColour (f == C::value ? C::text : f); g.drawText (t, 34, 740, 560, 20, juce::Justification::centredLeft);
@@ -459,7 +477,7 @@ void LevelBedienfeld::zeichneLernen (juce::Graphics& g)
     else if (p.neuesNichtAngewendet() && p.fahrt() != nullptr) h = U8 ("Neu gelernt. Bis zum Anwenden gilt noch die alte Kurve.");
     else if (erg.genug && erg.inToleranz) { h = U8 ("Nah genug am Ziel, der Gain bleibt."); f = C::value; }
     else if (erg.genug && gleich && ! p.neuesNichtAngewendet()) { h = "Angewendet. Die Spur liegt auf dem Ziel."; f = C::value; }
-    g.setColour (f); g.setFont (font (12.5f)); g.drawFittedText (h, 240, 472, 340, 34, juce::Justification::centredLeft, 2);
+    g.setColour (f); g.setFont (font (12.5f)); g.drawFittedText (h, 240, 472, 340, 34, juce::Justification::centredLeft, 2, 0.9f);
 
     // recording check
     g.setColour (C::line); g.fillRect (240, 512, 340, 1);
@@ -529,6 +547,6 @@ void LevelBedienfeld::zeichneVergleich (juce::Graphics& g)
     const bool k = leiste.kurve() != nullptr;
     zeile (U8 ("Unterschied der Phrasen"), vorSpanne, nachSpanne, " dB", k); zeile (U8 ("Schwankung am Kompressor"), schwankung.vorher, schwankung.nachher, " dB", k);
     g.setColour (C::muted); g.setFont (font (12.5f));
-    g.drawFittedText (U8 ("„Unterschied der Phrasen“ zeigt, was der Ride verändert. Lautstärke täuscht: Zum Anhören deshalb „Vorher, gleich laut“ benutzen."), x, 560, 440, 40, juce::Justification::topLeft, 3);
+    g.drawFittedText (U8 ("„Unterschied der Phrasen“ zeigt, was der Ride verändert. Lautstärke täuscht: Zum Anhören deshalb „Vorher, gleich laut“ benutzen."), x, 560, 440, 40, juce::Justification::topLeft, 3, 1.0f);
     g.setColour (C::muted); g.setFont (font (12.0f, 1)); g.drawText (U8 ("ABHÖREN"), x, 660, 200, 16, juce::Justification::centredLeft);
 }

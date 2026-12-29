@@ -34,7 +34,7 @@ Analyse analysiere (const Lerner& l, bool lauterer, double empf)
     const int n = l.ende();
     if (n < 10) return a;
     const auto N = (size_t) n;
-    a.pegel.assign (N, -200); a.oben.assign (N, -200); a.spitze.assign (N, -200); a.hz.assign (N, 0); a.ton.assign (N, 0); a.art.assign (N, artUngelernt);
+    a.pegel.assign (N, -200); a.oben.assign (N, -200); a.spitze.assign (N, -200); a.hz.assign (N, 0); a.ton.assign (N, 0); a.tiefAnteil.assign (N, 0); a.art.assign (N, artUngelernt);
     std::vector<float> hoch (N, -200), tief (N, -200);
     double s0 = 0, s1 = 0;
     for (int i = 0; i < n; ++i) if (auto* p = l.punkt (i); p != nullptr && p->gueltig.load() != 0) { s0 += p->quadrat[0].load(); s1 += p->quadrat[1].load(); }
@@ -49,6 +49,7 @@ Analyse analysiere (const Lerner& l, bool lauterer, double empf)
             a.pegel[j] = (float) energieDb (q); a.spitze[j] = (float) inDb (p->spitze.load());
             hoch[j] = (float) energieDb (p->hoch.load()); tief[j] = (float) energieDb (p->tief.load());
             a.oben[j] = (float) energieDb (std::max (mitte - (double) p->tief.load(), mitte * 0.001));
+            a.tiefAnteil[j] = mitte > 0 ? (float) energieDb (std::min (1.0, (double) p->tief.load() / mitte)) : 0.0f;
             a.art[j] = artPause;
             // the pitch looks 30 ms back
             if (auto* t = l.punkt (i + 3); t != nullptr && t->gueltig.load() != 0) { a.ton[j] = t->ton.load(); a.hz[j] = t->hz.load(); }
@@ -58,7 +59,8 @@ Analyse analysiere (const Lerner& l, bool lauterer, double empf)
     std::vector<float> ob, pe;
     for (size_t i = 0; i < N; ++i) if (a.art[i] == artPause && a.pegel[i] > -120) { ob.push_back (a.oben[i]); pe.push_back (a.pegel[i]); }
     if (ob.size() < 20) return a;
-    if (perz (pe, 0.95) - perz (ob, 0.95) > 5) { a.bassartig = true; a.oben = a.pegel; ob = pe; }
+    std::vector<float> anteil; { const float o = perz (pe, 0.95); for (size_t i = 0; i < pe.size(); ++i) if (pe[i] > o - 20) anteil.push_back (pe[i] - ob[i]); }
+    if (perz (anteil, 0.5) > 5) { a.bassartig = true; a.oben = a.pegel; ob = pe; }
 
     // reference: the level that is reached for a second in total
     { auto v = ob; const auto k = std::min<size_t> (100, v.size() / 2); std::nth_element (v.begin(), v.begin() + (std::ptrdiff_t) k, v.end(), std::greater<>()); a.laut = v[k]; }
@@ -147,7 +149,7 @@ Analyse analysiere (const Lerner& l, bool lauterer, double empf)
 //==============================================================================
 namespace
 {
-    struct E { int von, bis; double pegel = -200, ride = 0, hand = 0; bool gewollt = false, gebunden = false; };
+    struct E { int von, bis; double pegel = -200, ride = 0, hand = 0, musik = 0, bass = 0; bool gewollt = false, gebunden = false; };
 
     double lauterTeil (const std::vector<float>& db, int von, int bis)     // energy of the louder half
     {
@@ -333,11 +335,48 @@ Fahrt berechne (const Analyse& a, const FahrtVorgaben& v)
             r = e[i - 1].ride;
         x.ride = r;
     }
+    // the track follows the loudness of the others, one value per unit so that pauses are never lifted
+    if (v.musikStaerke > 0 && ! v.musik.empty())
+    {
+        double m = 0, w = 0;
+        const auto bei = [&] (double t) { double q = 0, k = 0; for (int i = (int) t - 2; i <= (int) t + 2; ++i) if (i >= 0 && i < (int) v.musik.size() && v.musik[(size_t) i] > -80) { q += v.musik[(size_t) i]; ++k; } return k > 0 ? q / k : -200.0; };
+        for (auto& x : e) { x.musik = bei (0.5 * sek (x.von + x.bis)); if (x.musik > -80) { m += x.musik * (x.bis - x.von); w += x.bis - x.von; } }
+        for (auto& x : e) x.musik = w > 0 && x.musik > -80 && ! x.gewollt ? std::clamp ((x.musik - m / w) * v.musikStaerke, -v.musikGrenze, v.musikGrenze) : 0.0;
+    }
+    else for (auto& x : e) x.musik = 0;
+    // closeness: range below 200 Hz against everything above. A low note has more of it by nature, so the pitch is taken out first.
+    if (v.bass > 0 && ! a.bassartig && a.tiefAnteil.size() == a.pegel.size())
+    {
+        struct P { double x, y; bool da; }; std::vector<P> q;
+        for (auto& x : e)
+        {
+            double t = 0, g2 = 0, h = 0; int k = 0;
+            for (int i = x.von; i < x.bis; ++i) if (a.ton[(size_t) i] > 0.85f && a.hz[(size_t) i] > 60 && a.pegel[(size_t) i] > x.pegel - 15) { const double l = en (a.pegel[(size_t) i]); g2 += l; t += l * en (a.tiefAnteil[(size_t) i]); h += std::log2 (a.hz[(size_t) i]); ++k; }
+            q.push_back ({ k > 0 ? h / k : 0, k > 0 ? energieDb (t / std::max (g2 - t, g2 * 0.001)) : 0, k > 15 });
+        }
+        double sx = 0, sy = 0, sxx = 0, sxy = 0, z = 0; for (auto& r : q) if (r.da) { sx += r.x; sy += r.y; sxx += r.x * r.x; sxy += r.x * r.y; ++z; }
+        if (z >= 4)
+        {
+            const double nenner = z * sxx - sx * sx, steig = nenner > 0.02 * z * z ? std::min (0.0, (z * sxy - sx * sy) / nenner) : 0.0;
+            std::vector<float> rest; for (auto& r : q) if (r.da) rest.push_back ((float) (r.y - steig * r.x));
+            const double normal = perz (rest, 0.5);
+            for (size_t i = 0; i < e.size(); ++i)
+            {
+                if (! q[i].da || e[i].gewollt) continue;
+                const double zuViel = std::min (9.0, std::max (0.0, q[i].y - steig * q[i].x - normal - 1.0) * v.bass);
+                if (zuViel < 0.1) continue;
+                // the shelf is gentle: how deep must it be so that exactly this much is missing at the fundamental?
+                const double r = std::pow (2.0, q[i].x) / v.bassHz, anteil = 1 / (1 + r * r), k = -1 + std::sqrt (std::max (0.0, 1 - (1 - en (-zuViel)) / anteil));
+                e[i].bass = inDb (std::max (0.03, 1 + k));
+            }
+        }
+    }
     const double kleinste = std::max (0.004, a.tiefsterTon > 0 ? 1.0 / a.tiefsterTon : 0.01);
     f.instantMs = kleinste * 1000;
     f.ride = linie (e, v, kleinste, [] (const E& x) { return x.ride; });
-    f.hand = linie (e, v, kleinste, [] (const E& x) { return x.hand; });
-    for (auto& x : e) f.einheiten.push_back ({ sek (x.von), sek (x.bis), (float) x.pegel, (float) x.ride, (float) x.hand, x.gewollt, x.gebunden });
+    f.hand = linie (e, v, kleinste, [] (const E& x) { return x.hand + x.musik; });
+    f.bass = linie (e, v, std::max (kleinste, 0.02), [] (const E& x) { return x.bass; });
+    for (auto& x : e) f.einheiten.push_back ({ sek (x.von), sek (x.bis), (float) x.pegel, (float) x.ride, (float) x.hand, (float) x.musik, x.gewollt, x.gebunden });
 
     std::vector<Senke> pausen, atmer;
     {
@@ -402,7 +441,7 @@ Schwankung schwankung (const Fahrt& f, const Kompressor& k, double gain, bool mi
 {
     Schwankung s; std::vector<float> a, b;
     double m = 0, w = 0;
-    for (auto& e : f.einheiten) { a.push_back ((float) reduktion (k, e.pegel + gain)); b.push_back ((float) reduktion (k, e.pegel + gain + e.hand + (mitRide ? e.ride : 0.0f))); m += b.back() * (e.bis - e.von); w += e.bis - e.von; }
+    for (auto& e : f.einheiten) { a.push_back ((float) reduktion (k, e.pegel + gain)); b.push_back ((float) reduktion (k, e.pegel + gain + e.hand + e.musik + (mitRide ? e.ride : 0.0f))); m += b.back() * (e.bis - e.von); w += e.bis - e.von; }
     if (a.empty()) return s;
     s.vorher = perz (a, 0.95) - perz (a, 0.05); s.nachher = perz (b, 0.95) - perz (b, 0.05); s.mittel = w > 0 ? m / w : 0;
     return s;

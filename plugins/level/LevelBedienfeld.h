@@ -52,10 +52,10 @@ private:
     juce::TooltipWindow hilfe { &inhalt, 600 };
     Zeitleiste leiste; Uebersicht spuren;
     Regler gain, ziel, anteil, spitzen, lowcut, slaute, toleranz, vunull, spanne, hoch, runter, zeitebene, tempoHoch, tempoRunter, dynamik, schutz, staerke, weich,
-           stilleDb, pauseSchwelle, pauseKurz, schliessen, oeffnen, vorlauf, nachlauf, abstand, atmer, atmerEmpf, kSchwelle, kRatio, kKnie;
-    Auswahl messwert, messart, stereo;
-    Schalter spitzenAn, lowcutAn, raster, pregain, ride, tempoGleich, toene, stille;
-    juce::TextButton lernen, abschnitt, anwenden, zurueck, vor, sperre, mehr, ab, vorlage, vorschlag, alleSpuren, reiter[4], hoerDiff, hoerVorher, gewollt, zoomPlus, zoomMinus, zoomAlles;
+           stilleDb, pauseSchwelle, pauseKurz, schliessen, oeffnen, vorlauf, nachlauf, abstand, atmer, atmerEmpf, kSchwelle, kRatio, kKnie, musik, musikGrenze, bass, bassHz;
+    Auswahl messwert, messart, stereo, autoModus;
+    Schalter spitzenAn, lowcutAn, raster, pregain, ride, tempoGleich, toene, stille, live;
+    juce::TextButton lernen, abschnitt, anwenden, zurueck, vor, sperre, mehr, ab, vorlage, vorschlag, alleSpuren, reiter[5], hoerDiff, hoerVorher, gewollt, zoomPlus, zoomMinus, zoomAlles;
     std::vector<Regler*> regler; std::vector<Schalter*> schalter; std::vector<Auswahl*> auswahlen;
     int tab = 0; bool alle = false;
     std::unique_ptr<juce::FileChooser> waehler; std::unique_ptr<juce::AlertWindow> frage;

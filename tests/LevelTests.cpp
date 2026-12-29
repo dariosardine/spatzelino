@@ -202,6 +202,7 @@ static void bedienung()
 
 #include "LevelKurve.inc"
 #include "LevelVerbund.inc"
+#include "LevelExtras.inc"
 
 static void leistung()
 {
@@ -230,7 +231,7 @@ static void bilder (const juce::File& o)
     std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor()); auto* b = dynamic_cast<LevelBedienfeld*> (e.get());
     p.ladeVorlage ("leadvocal", "indie"); setze (p, "spanne", 4); setze (p, "atmer", -12); p.setzeSchloss ("dynamik", true); nimm (*e, o, "2_gelernt");
     p.bearbeite ([] (auto& x) { x.teile = { { 0, 2, 0 }, { 8, 4, 1 }, { 18.5, 2, 0 } }; x.hand.push_back ({ 11.7, 13.1, 2.5, false }); }); p.wendeAn(); nimm (*e, o, "3_ride");
-    b->zeigeReiter (1); nimm (*e, o, "4_pausen"); b->zeigeReiter (2); nimm (*e, o, "5_messung"); b->zeigeReiter (3); nimm (*e, o, "6_vergleich");
+    b->zeigeReiter (1); nimm (*e, o, "4_pausen"); b->zeigeReiter (2); nimm (*e, o, "5_messung"); b->zeigeReiter (3); nimm (*e, o, "6_vergleich"); b->zeigeReiter (4); nimm (*e, o, "8_extras");
     std::vector<std::unique_ptr<LevelProzessor>> l; int nr = 2;
     for (auto* n : { "Backing Vocal", "E-Bass", "Kick In", "Snare Top", "OH L", "OH R", "Akustikgitarre", "Klavier" })
     { l.push_back (std::make_unique<LevelProzessor>()); auto& q = *l.back(); spurname (q, n, nr++, 0xff4cc9f0u + (unsigned) nr * 0x2030u); if (auto* i = Vorlagen::erkenne (juce::String::fromUTF8 (n))) q.ladeVorlage (i->id, "indie"); if (nr % 5 != 0) lerne (q, sinus (-20 - nr), 4); if (nr % 3 == 0) q.wendeAn(); }
@@ -251,7 +252,7 @@ static void echt (const juce::String& pfad)
 int main (int n, char** v)
 {
     juce::ScopedJuceInitialiser_GUI init;
-    bitgenau<float> ("32 Bit"); bitgenau<double> ("64 Bit"); messung(); musik(); check(); bedienung(); kurve(); bassUndTon(); vorlagen(); verbund(); leistung();
+    bitgenau<float> ("32 Bit"); bitgenau<double> ("64 Bit"); messung(); musik(); check(); bedienung(); kurve(); bassUndTon(); vorlagen(); verbund(); extras(); leistung();
     if (n > 1) echt (juce::String::fromUTF8 (v[1]));
     if (n > 2) bilder (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String::fromUTF8 (v[2])));
     std::cout << geprueft << " Pruefungen, " << fehler << " Fehler" << std::endl;

@@ -82,6 +82,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout LevelProzessor::parameter()
     f ("kSchwelle", "Kompressor Threshold",   -60, 0, 0.1f,  -18, " dBFS", 1, false);
     z ("kRatio",   "Kompressor Ratio",        1, 20, 0.1f, 4, 4, [] (float v) { return zahl (v, 1) + ":1"; }, [] (const juce::String& t) { return liesZahl (t.upToFirstOccurrenceOf (":", false, false)); });
     f ("kKnie",    "Kompressor Knee",         0, 24, 0.1f,   0,   " dB",   1, false);
+
+    // phase 5
+    l.add (std::make_unique<B> (juce::ParameterID ("live", 1), "Live-Modus", false));
+    f ("musik",    U8 ("Musik-Bezug Stärke").toRawUTF8(), 0, 100, 1, 0, " %", 0, false);
+    f ("musikGrenze", "Musik-Bezug Grenze",   0, 6, 0.1f,    3,   " dB",   1, false);
+    f ("bass",     U8 ("Bass-Ausgleich Stärke").toRawUTF8(), 0, 100, 1, 0, " %", 0, false);
+    f ("bassHz",   "Bass-Ausgleich Frequenz", 80, 400, 1,    200, " Hz",   0, false);
+    l.add (std::make_unique<A> (juce::ParameterID ("autoModus", 1), "Ride-Automation", juce::StringArray { "Aus", "Schreiben", "Lesen" }, 0));
+    f ("autoRide", "Ride (Automation)",       -24, 24, 0.01f, 0,  " dB",   2, true);
     return l;
 }
 
@@ -93,7 +102,9 @@ LevelProzessor::LevelProzessor()
     pGain = werte.getRawParameterValue ("gain"); pRaster = werte.getRawParameterValue ("raster"); pBypass = werte.getRawParameterValue ("bypass");
     pRide = werte.getRawParameterValue ("ride"); pStille = werte.getRawParameterValue ("stille");
     for (auto* id : { "spanne", "hoch", "runter", "zeitebene", "tempoHoch", "tempoRunter", "tempoGleich", "dynamik", "schutz", "toene", "staerke", "weich", "atmer", "atmerEmpf",
-                      "stilleDb", "pauseSchwelle", "pauseKurz", "schliessen", "oeffnen", "vorlauf", "nachlauf", "abstand", "stereo" }) werte.addParameterListener (id, this);
+                      "stilleDb", "pauseSchwelle", "pauseKurz", "schliessen", "oeffnen", "vorlauf", "nachlauf", "abstand", "stereo", "musik", "musikGrenze", "bass", "bassHz" }) werte.addParameterListener (id, this);
+    pLive = werte.getRawParameterValue ("live"); pBassHz = werte.getRawParameterValue ("bassHz"); pAutoModus = werte.getRawParameterValue ("autoModus"); pAutoRide = werte.getRawParameterValue ("autoRide");
+    { int i = 0; for (auto* id : { "ziel", "spanne", "hoch", "runter", "tempoHoch", "schutz", "staerke", "weich" }) pL[i++] = werte.getRawParameterValue (id); }
     platz = belege (besitzer);
     if (platz >= 0)
     {
@@ -110,6 +121,7 @@ LevelProzessor::~LevelProzessor()
 {
     stopTimer();
     Verbund::melde (this, false);
+    Spurdaten::loesche (instanzId);
     hostDaten.setzePlatz (-1);
     gibFrei (platz, besitzer);
 }
@@ -174,7 +186,7 @@ template <typename T> void LevelProzessor::vergleiche (const juce::AudioBuffer<T
     }
 }
 
-template <typename T> void LevelProzessor::spieleKurve (juce::AudioBuffer<T>& b, int kanaele, const Pegel::Fahrt* f, double fest, std::int64_t pos, bool mitRide, bool mitPausen)
+template <typename T> void LevelProzessor::spieleKurve (juce::AudioBuffer<T>& b, int kanaele, const Pegel::Fahrt* f, double fest, std::int64_t pos, bool mitRide, bool mitPausen, bool mitHand)
 {
     // The gain depends on the song position alone: the same in playback and export, with every block size.
     // It is calculated on a fixed grid of the song and is a straight line in between.
@@ -183,7 +195,7 @@ template <typename T> void LevelProzessor::spieleKurve (juce::AudioBuffer<T>& b,
     const auto beiZelle = [&] (std::int64_t zelle, double& gleichBis)
     {
         const double t = (double) (zelle * gitter) / rate;
-        double d = leser.hand (f->hand, t, 0), o = leser.atmer (f->atmer, t, 1);
+        double d = mitHand ? leser.hand (f->hand, t, 0) : 0.0, o = leser.atmer (f->atmer, t, 1);
         gleichBis = juce::jmin (leser.hand.gleichBis (f->hand, t), leser.atmer.gleichBis (f->atmer, t));
         if (mitRide) { d += leser.ride (f->ride, t, 0); gleichBis = juce::jmin (gleichBis, leser.ride.gleichBis (f->ride, t)); }
         if (mitPausen) { o *= leser.pausen (f->pausen, t, 1); gleichBis = juce::jmin (gleichBis, leser.pausen.gleichBis (f->pausen, t)); }
@@ -223,6 +235,63 @@ template <typename T> void LevelProzessor::spieleKurve (juce::AudioBuffer<T>& b,
         const double g1 = beiZelle (zelle + 1, egal), dg = (g1 - g0) / (double) gitter;
         const int bis = (int) juce::jmin ((std::int64_t) n, (zelle + 1) * gitter - pos);
         mal (i, bis, g0 + dg * (double) (pos + i - zelle * gitter), dg);
+        i = bis;
+    }
+}
+
+template <typename T> void LevelProzessor::spieleLive (juce::AudioBuffer<T>& b, int kanaele, double fest)
+{
+    // Without learning: listens 300 ms and follows. It cannot look ahead, so it is always a bit late.
+    const int n = b.getNumSamples(), stueck = 32 * juce::jmax (1, juce::roundToInt (rate / 48000));
+    if (! live.lief) { live = {}; live.g = live.g1 = fest; live.lief = true; }
+    const double db = Pegel::inDb (fest), sek = stueck / rate;
+    const auto c_ = [this] (int i) { return (double) pL[i]->load (std::memory_order_relaxed); };
+    int i = 0;
+    while (i < n)
+    {
+        const int m = juce::jmin (n - i, stueck - live.z);
+        const double dg = (live.g1 - live.g) / stueck, g0 = live.g + dg * live.z;
+        for (int c = 0; c < kanaele; ++c)
+        {
+            T* x = b.getWritePointer (c, i); double s = 0;
+            for (int j = 0; j < m; ++j) { const double e = (double) x[j]; s += e * e; x[j] = (T) (e * (g0 + dg * (j + 1) + (restLaenge > j ? rest - restSchritt * (j + 1) : 0.0))); }
+            live.summe[juce::jmin (c, 1)] += s;
+        }
+        if (restLaenge > 0) { const int k = juce::jmin (m, restLaenge); rest -= restSchritt * k; restLaenge -= k; if (restLaenge == 0) rest = 0; }
+        faktor = g0 + dg * m + rest; live.z += m; i += m;
+        if (live.z < stueck) continue;
+        const double jetzt_ = juce::jmax (live.summe[0], live.summe[1]) / stueck;
+        live.schnell += (jetzt_ - live.schnell) * (1 - std::exp (-sek / 0.03));
+        const bool aktiv = Pegel::energieDb (live.schnell) + db > c_ (5) && live.schnell > live.q * 0.01;      // a sudden drop is a pause, no soft word
+        live.stumm = aktiv ? 0 : live.stumm + sek;
+        if (aktiv || live.stumm > 0.5) live.q += (jetzt_ - live.q) * (1 - std::exp (-sek / (live.stumm > 0.5 ? 1.0 : 0.3)));
+        live.summe[0] = live.summe[1] = 0; live.z = 0;
+        const double pegel = Pegel::energieDb (live.q) + db, d = pegel - c_ (0), ueber = std::abs (d) - c_ (1) / 2, knie = c_ (7);
+        const double aussen = knie > 0 && std::abs (ueber) < knie / 2 ? (ueber + knie / 2) * (ueber + knie / 2) / (2 * knie) : juce::jmax (0.0, ueber);
+        const double ziel = aktiv ? juce::jlimit (-c_ (3), c_ (2), (d > 0 ? -1 : 1) * aussen * c_ (6) / 100) : juce::jmin (0.0, live.ride);
+        live.ride += (ziel - live.ride) * (1 - std::exp (-sek / (aktiv ? juce::jmax (0.1, c_ (4) / 1000) : 0.4)));
+        live.g = live.g1; live.g1 = fest * Pegel::inFaktor (live.ride);
+    }
+}
+
+template <typename T> void LevelProzessor::bassAusgleich (juce::AudioBuffer<T>& b, int kanaele, const Pegel::Fahrt& f, std::int64_t pos)
+{
+    // The only filter in the plugin: a first order low shelf, x + (g - 1) * low. Where g is 1 the samples stay untouched.
+    const int n = b.getNumSamples(); const double a = 1 - std::exp (-juce::MathConstants<double>::twoPi * (double) pBassHz->load() / rate);
+    const std::int64_t gitter = 16 * juce::jmax (1, juce::roundToInt (rate / 48000));
+    int i = 0;
+    while (i < n)
+    {
+        const auto zelle = (pos + i) / gitter; const int bis = (int) juce::jmin ((std::int64_t) n, (zelle + 1) * gitter - pos);
+        const double g0 = Pegel::inFaktor (bassLeser (f.bass, (double) (zelle * gitter) / rate, 0)) - 1, g1 = Pegel::inFaktor (bassLeser (f.bass, (double) ((zelle + 1) * gitter) / rate, 0)) - 1, dg = (g1 - g0) / (double) gitter;
+        const double ab = g0 + dg * (double) (pos + i - zelle * gitter); const bool ruhe = juce::exactlyEqual (g0, 0.0) && juce::exactlyEqual (g1, 0.0);
+        for (int c = 0; c < juce::jmin (2, kanaele); ++c)
+        {
+            T* x = b.getWritePointer (c); double t = tiefFilter[c];
+            if (ruhe) for (int j = i; j < bis; ++j) t += a * ((double) x[j] - t);
+            else for (int j = i; j < bis; ++j) { t += a * ((double) x[j] - t); x[j] = (T) ((double) x[j] + (ab + dg * (j - i)) * t); }
+            tiefFilter[c] = std::abs (t) < 1e-30 ? 0.0 : t;
+        }
         i = bis;
     }
 }
@@ -297,11 +366,16 @@ template <typename T> void LevelProzessor::verarbeite (juce::AudioBuffer<T>& b, 
     const Pegel::Fahrt* wirkt = l == kurveWirkt && ! aus ? f : nullptr;
     const int hoer = export_ || ! zeige ? (int) normal : hoeren.load (std::memory_order_relaxed);
     if (hoer == vorherGleichLaut) wirkt = nullptr;
-    const double fest = hoer == vorherGleichLaut ? vorherFaktor.load() : sollFaktor (umgangen);
+    const bool ohneKurve = f == nullptr || l == passtNicht || l == keinePosition;
+    const bool liveAn = pLive->load() > 0.5f && ! aus && spielt && ! nimmt && ohneKurve && hoer != vorherGleichLaut;
+    const bool liest = pAutoModus->load() > 1.5f && ! aus && hoer != vorherGleichLaut;           // the automation of Cubase replaces the ride
+    double fest = hoer == vorherGleichLaut ? vorherFaktor.load() : sollFaktor (umgangen);
+    if (liest) fest *= Pegel::inFaktor ((double) pAutoRide->load());
+    if (liveAn) lage.store (liveWirkt, std::memory_order_relaxed);
 
     // A change of anything but the song position is blended over 20 ms, a jump in the song over 5 ms.
     // The start of the playback needs no blend: before it there was silence.
-    const int art = (wirkt != nullptr ? 1 : 0) + (mitRide ? 2 : 0) + (mitPausen ? 4 : 0) + hoer * 8;
+    const int art = (wirkt != nullptr ? 1 : 0) + (mitRide ? 2 : 0) + (mitPausen ? 4 : 0) + hoer * 8 + (liveAn ? 64 : 0) + (liest ? 128 : 0);
     const bool neu = frisch.exchange (false) || (start && ! zeige && hoer == normal) || start;
     if (neu) { rest = 0; restLaenge = 0; }
     else if (! juce::exactlyEqual (fest, zielFest) || art != letzteArt || (wirkt != nullptr && (f != letzteFahrt || sprung)))
@@ -310,7 +384,7 @@ template <typename T> void LevelProzessor::verarbeite (juce::AudioBuffer<T>& b, 
         if (wirkt != nullptr)
         {
             const double t = (double) pos / rate;
-            r *= Pegel::inFaktor (leser.hand (f->hand, t, 0) + (mitRide ? leser.ride (f->ride, t, 0) : 0.0));
+            if (! liest) r *= Pegel::inFaktor (leser.hand (f->hand, t, 0) + (mitRide ? leser.ride (f->ride, t, 0) : 0.0));
             o = leser.atmer (f->atmer, t, 1) * (mitPausen ? leser.pausen (f->pausen, t, 1) : 1.0);
         }
         rest = faktor - r * o;
@@ -320,6 +394,8 @@ template <typename T> void LevelProzessor::verarbeite (juce::AudioBuffer<T>& b, 
     }
     zielFest = fest; letzteArt = art; letzteFahrt = f;
 
+    if (wirkt != nullptr && ! wirkt->bass.empty()) { if (start || sprung) tiefFilter[0] = tiefFilter[1] = 0; if (hoer != differenz) bassAusgleich (b, kanaele, *wirkt, pos); }
+    if (! liveAn) live.lief = false;
     if (hoer == differenz)
     {
         // what the plugin takes away or adds: input minus output, made without extra memory
@@ -330,19 +406,21 @@ template <typename T> void LevelProzessor::verarbeite (juce::AudioBuffer<T>& b, 
             for (int c = 0; c < juce::jmin (2, kanaele); ++c) { const T* x = b.getReadPointer (c) + i0; for (int i = 0; i < m; ++i) alt[c][i] = (double) x[i]; }
             T* z[2] = { b.getWritePointer (0) + i0, b.getWritePointer (juce::jmin (1, kanaele - 1)) + i0 };
             juce::AudioBuffer<T> teil (z, juce::jmin (2, kanaele), m);
-            spieleKurve (teil, juce::jmin (2, kanaele), wirkt, fest, pos + i0, mitRide, mitPausen);
+            if (wirkt != nullptr && ! wirkt->bass.empty()) bassAusgleich (teil, juce::jmin (2, kanaele), *wirkt, pos + i0);
+            if (liveAn) spieleLive (teil, juce::jmin (2, kanaele), fest); else spieleKurve (teil, juce::jmin (2, kanaele), wirkt, fest, pos + i0, mitRide && ! liest, mitPausen, ! liest);
             for (int c = 0; c < juce::jmin (2, kanaele); ++c) for (int i = 0; i < m; ++i) z[c][i] = (T) (alt[c][i] - (double) z[c][i]);
         }
     }
-    else spieleKurve (b, kanaele, wirkt, fest, pos, mitRide, mitPausen);
+    else if (liveAn) spieleLive (b, kanaele, fest);
+    else spieleKurve (b, kanaele, wirkt, fest, pos, mitRide && ! liest, mitPausen, ! liest);
 
     if (wirkt != nullptr)
     {
         const double t = (double) (pos + n - 1) / rate;
         jetztOffen.store ((float) (mitPausen ? leser.pausen (f->pausen, t, 1) : 1.0), std::memory_order_relaxed);
-        if (zeige) jetztRide.store ((float) (leser.hand (f->hand, t, 0) + (mitRide ? leser.ride (f->ride, t, 0) : 0.0)), std::memory_order_relaxed);
+        if (zeige || pAutoModus->load() > 0.5f) jetztRide.store ((float) (leser.hand (f->hand, t, 0) + (mitRide ? leser.ride (f->ride, t, 0) : 0.0)), std::memory_order_relaxed);
     }
-    else { jetztOffen.store (1, std::memory_order_relaxed); jetztRide.store (0, std::memory_order_relaxed); }
+    else { jetztOffen.store (1, std::memory_order_relaxed); jetztRide.store (liveAn ? (float) live.ride : 0.0f, std::memory_order_relaxed); }
     audioLiest.store (nullptr);
     if (zeige) miss (pegelAus);
 }
@@ -368,9 +446,12 @@ Pegel::FahrtVorgaben LevelProzessor::vorgaben (double versatz) const
     v.atmerDb = w ("atmer"); v.stilleDb = w ("stilleDb"); v.stilleSchwelle = w ("pauseSchwelle") <= -90.6 ? 0 : w ("pauseSchwelle");
     v.kuerzeste = w ("pauseKurz"); v.schliessen = w ("schliessen") / 1000; v.oeffnen = w ("oeffnen") / 1000;
     v.vorlauf = w ("vorlauf") / 1000; v.nachlauf = w ("nachlauf") / 1000; v.abstand = w ("abstand");
+    v.musikStaerke = w ("musik") / 100; v.musikGrenze = w ("musikGrenze"); v.bass = w ("bass") / 100; v.bassHz = w ("bassHz");
     v.hand = edits->hand; v.teile = edits->teile; v.offenLassen = edits->offen;
     return v;
 }
+
+static Pegel::FahrtVorgaben mitMusik (Pegel::FahrtVorgaben v, const std::vector<float>& m) { v.musik = m; return v; }
 
 void LevelProzessor::rechneKurve()
 {
@@ -380,7 +461,7 @@ void LevelProzessor::rechneKurve()
     auto& g = *inBenutzung;
     const double e = wert ("atmerEmpf") / 100; const bool l = wert ("stereo") < 0.5;
     if (! juce::exactlyEqual (e, g.empfindlichkeit) || l != g.lauterer) { g.analyse = Pegel::analysiere (*g.punkte, l, e); g.empfindlichkeit = e; g.lauterer = l; }
-    auto f = std::make_shared<Pegel::Fahrt> (Pegel::berechne (g.analyse, vorgaben (g.gain)));
+    auto f = std::make_shared<Pegel::Fahrt> (Pegel::berechne (g.analyse, mitMusik (vorgaben (g.gain), g.musik)));
     if (edits->gewollt) f->ride.clear();
     if (g.eigene != nullptr) Pegel::setzeVergleich (*f, *g.eigene);
     setzeFahrt (f);
@@ -390,7 +471,7 @@ std::shared_ptr<const Pegel::Fahrt> LevelProzessor::vorschau (double gain) const
 {
     if (! hatGelernt()) return nullptr;
     const bool l = wert ("stereo") < 0.5;
-    auto f = std::make_shared<Pegel::Fahrt> (Pegel::berechne (Pegel::analysiere (lerner, l, wert ("atmerEmpf") / 100), vorgaben (gain)));
+    auto f = std::make_shared<Pegel::Fahrt> (Pegel::berechne (Pegel::analysiere (lerner, l, wert ("atmerEmpf") / 100), mitMusik (vorgaben (gain), wert ("musik") > 0 ? andereSpuren() : std::vector<float>())));
     if (edits->gewollt) f->ride.clear();
     return f;
 }
@@ -432,8 +513,36 @@ double LevelProzessor::lautheitsUnterschied() const
     return vor > 0 && nach > 0 ? fest + Pegel::energieDb (nach / vor) : fest;
 }
 
+std::vector<float> LevelProzessor::andereSpuren() const
+{
+    // sum of all instruments after their gain, without voices and buses
+    std::vector<double> s;
+    for (auto* p : Verbund::alle())
+    {
+        if (p == this || p->istBus() || p->rolle() != normaleRolle || p->lernt() || ! p->hatGelernt()) continue;
+        if (auto* i = Vorlagen::instrument (p->instrumentId()); i != nullptr && juce::String (i->gruppe) == "Gesang") continue;
+        const double g = std::pow (10.0, (p->wert ("gain") + p->preGain()) / 10); const int e = p->lerner.ende();
+        if (s.size() < (size_t) (e / 100 + 1)) s.resize ((size_t) (e / 100 + 1), 0.0);
+        for (int i = 0; i < e; ++i) if (auto* q = p->lerner.punkt (i); q != nullptr && q->gueltig.load() != 0) s[(size_t) (i / 100)] += g * (double) q->k.load() / 100;
+    }
+    std::vector<float> r; for (double x : s) r.push_back ((float) (std::round (Pegel::energieDb (x) * 10) / 10));
+    return r;
+}
+
+void LevelProzessor::schreibeAutomation()
+{
+    // Cubase records what a control does while "W" is on for the track
+    auto* p = werte.getParameter ("autoRide");
+    const bool an = pAutoModus->load() > 0.5f && pAutoModus->load() < 1.5f && laeuft.load() && lage.load() == kurveWirkt;
+    if (an && ! schreibt) p->beginChangeGesture();
+    if (an) p->setValueNotifyingHost (p->convertTo0to1 (jetztRide.load()));
+    if (! an && schreibt) p->endChangeGesture();
+    schreibt = an;
+}
+
 void LevelProzessor::timerCallback()
 {
+    if (pAutoModus->load() > 0.5f || schreibt) schreibeAutomation();
     if (kurveAlt.load()) rechneKurve();
     if (! alteFahrten.empty())
     {
@@ -442,6 +551,9 @@ void LevelProzessor::timerCallback()
         std::erase_if (alteFahrten, [liest] (auto& f) { return f.get() != liest && f.use_count() == 1; });
     }
     if (++uhr % 5 != 0) return;
+    // tell the other plugins, but only when nobody has moved a control for a second
+    if (gemeldet != aktiveFahrt.get()) { gemeldet = aktiveFahrt.get(); gemeldetSeit = 0; gemeldetFertig = false; }
+    else if (! gemeldetFertig && ++gemeldetSeit >= 4) { gemeldetFertig = true; if (aktiveFahrt != nullptr) Spurdaten::schreibe (spurdaten()); else Spurdaten::loesche (instanzId); }
     if (lerner.laeuft())
     {
         lerner.pflegeSpeicher();
@@ -553,6 +665,7 @@ std::shared_ptr<LevelProzessor::Gelernt> LevelProzessor::macheGelernt (const Peg
     g->punkte = kopie (kurve); g->gepackt = packe (kurve);
     if (eigene != nullptr) { g->eigene = kopie (*eigene); g->eigeneGepackt = packe (*eigene); }
     g->filter = gelerntMit; g->stand = datenStand.load();
+    g->musik = andereSpuren();
     return g;
 }
 
@@ -573,6 +686,29 @@ void LevelProzessor::wendeAnInGruppe (double gain, const Pegel::Lerner& gemeinsa
 }
 
 juce::String LevelProzessor::spurname() const { return platz >= 0 ? kopf().plaetze[platz].kanalName.lies() : juce::String(); }
+
+Spurdaten::Daten LevelProzessor::spurdaten() const
+{
+    Spurdaten::Daten d;
+    d.instanzId = instanzId; d.spurname = spurname(); d.instrument = vorlage.instrument; d.genre = vorlage.genre;
+    if (platz >= 0) d.kanalUid = kopf().plaetze[platz].kanalUid.lies();
+    if (inBenutzung == nullptr || aktiveFahrt == nullptr) return d;
+    const auto& a = inBenutzung->analyse; const auto& f = *aktiveFahrt; const double g = inBenutzung->gain;
+    d.ziel = (float) wert ("ziel"); d.erlaubt = (float) wert ("spanne"); d.gain = (float) g;
+    d.rauschen = (float) (a.rauschen + g); d.laut = (float) (a.laut + g); d.tiefsterTon = (float) a.tiefsterTon;
+    Pegel::Leser l1, l2, l3, l4; const bool r = wert ("ride") > 0.5, s = wert ("stille") > 0.5;
+    for (size_t i = 0; i < a.pegel.size(); ++i)
+    {
+        const double t = ((double) i + 0.5) / Pegel::proSekunde;
+        const double p = a.pegel[i] + g + l1 (f.hand, t, 0) + (r ? l2 (f.ride, t, 0) : 0.0) + Pegel::inDb (l3 (f.atmer, t, 1) * (s ? l4 (f.pausen, t, 1) : 1.0));
+        d.pegel.push_back ((std::int16_t) juce::roundToInt (juce::jlimit (-200.0, 60.0, p) * 100));
+    }
+    const auto um = [] (const std::vector<Pegel::Bereich>& v) { std::vector<Spurdaten::Bereich> z; for (auto& b : v) z.push_back ({ (float) b.von / Pegel::proSekunde, (float) b.bis / Pegel::proSekunde }); return z; };
+    d.pausen = um (f.stumm); d.atmer = um (a.atmer); d.sLaute = um (a.slaute);
+    for (int o : a.einsaetze) d.einsaetze.push_back ((float) o / Pegel::proSekunde);
+    for (auto& t : edits->teile) d.teile.push_back ({ (float) t.ab, t.art });
+    return d;
+}
 
 const Pegel::Ergebnis& LevelProzessor::letztesErgebnis()
 {
@@ -672,14 +808,14 @@ bool LevelProzessor::lerneReferenz (const juce::File& f, juce::String& meldung)
 LevelProzessor::Stand LevelProzessor::jetzt() const
 {
     Stand s; s.pre = preEingerechnet; s.g = inBenutzung; s.b = edits; s.v = vorlage;
-    for (auto* p : getParameters()) if (p != bypass) s.w.push_back (p->getValue());
+    for (auto* p : getParameters()) if (p != bypass) s.w.push_back (p == werte.getParameter ("autoRide") ? p->getDefaultValue() : p->getValue());     // the written automation is no step of the user
     return s;
 }
 void LevelProzessor::stelleHer (const Stand& s)
 {
     size_t i = 0;
     for (auto* p : getParameters())
-        if (p != bypass) { const float v = s.w[i++]; if (! juce::exactlyEqual (v, p->getValue())) { p->beginChangeGesture(); p->setValueNotifyingHost (v); p->endChangeGesture(); } }
+        if (p != bypass) { const float v = s.w[i++]; if (p != werte.getParameter ("autoRide") && ! juce::exactlyEqual (v, p->getValue())) { p->beginChangeGesture(); p->setValueNotifyingHost (v); p->endChangeGesture(); } }
     preEingerechnet = s.pre; vorlage = s.v;
     { const juce::ScopedLock sl (rechenSperre); inBenutzung = s.g; edits = s.b != nullptr ? s.b : std::make_shared<const Bearbeitung>(); }
     rechneKurve();
@@ -723,7 +859,7 @@ LevelProzessor::Garantie LevelProzessor::garantie() const
 {
     if (ungueltig.load()) return Garantie::stumm;
     const auto f = aktiveFahrt;
-    const bool kurve = f != nullptr && (! f->hand.empty() || ! f->atmer.empty() || (! f->ride.empty() && pRide->load() > 0.5f));
+    const bool kurve = pLive->load() > 0.5f || pAutoModus->load() > 1.5f || f != nullptr && (! f->hand.empty() || ! f->bass.empty() || ! f->atmer.empty() || (! f->ride.empty() && pRide->load() > 0.5f));
     if (! kurve && juce::exactlyEqual (sollFaktor (false), 1.0)) return Garantie::bitPerfekt;
     return ! kurve && pRaster->load() > 0.5f ? Garantie::verlustfrei : Garantie::eineRundung;
 }
@@ -829,6 +965,7 @@ void LevelProzessor::getStateInformation (juce::MemoryBlock& m)
     const auto g = inBenutzung;
     const bool gleich = g != nullptr && g->eigene == nullptr && g->stand == datenStand.load();
     if (g != nullptr) { auto* d = x.createNewChildElement ("Angewendet"); schreibe (*d, *g->punkte, g->filter, g->gepackt); d->setAttribute ("gain", g->gain); d->setAttribute ("gleich", gleich);
+        if (! g->musik.empty()) { juce::String t; for (float q : g->musik) t << juce::roundToInt (juce::jmax (-200.0f, q) * 10) << " "; d->setAttribute ("musik", t.trimEnd()); }
         if (g->eigene != nullptr) schreibe (*x.createNewChildElement ("Eigene"), *g->eigene, g->filter, g->eigeneGepackt); }
     if (! gleich && lerner.ende() > 0 && ! lerner.laeuft())
     {
@@ -880,6 +1017,7 @@ void LevelProzessor::setStateInformation (const void* daten, int n)
         {
             g->gepackt.fromBase64Encoding (d->getStringAttribute ("daten"));
             g->gain = gutPre (d->getDoubleAttribute ("gain"));
+            for (auto& t : juce::StringArray::fromTokens (d->getStringAttribute ("musik").substring (0, 100000), " ", {})) g->musik.push_back ((float) juce::jlimit (-2000, 200, t.getIntValue()) / 10.0f);
             g->stand = -1;
             if (d->getBoolAttribute ("gleich") && lies (*d, lerner, gelerntMit)) g->stand = datenStand.load();
             if (auto* o = x->getChildByName ("Eigene"))

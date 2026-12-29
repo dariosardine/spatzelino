@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "fundament/HostDaten.h"
+#include "fundament/Spurdaten.h"
 #include "klangkern/Fahrt.h"
 #include "Verbund.h"
 #include "Vorlagen.h"
@@ -74,6 +75,7 @@ public:
         std::unique_ptr<Pegel::Lerner> punkte;   // the curve comes from these
         std::unique_ptr<Pegel::Lerner> eigene; juce::MemoryBlock eigeneGepackt;   // only in a group: this track alone, for the comparison
          Pegel::Lerner::Filter filter; double gain = 0; int stand = 0;
+        std::vector<float> musik;                // loudness of the other tracks when "Anwenden" was pressed, dB per second
         juce::MemoryBlock gepackt;
         Pegel::Analyse analyse; double empfindlichkeit = -1; bool lauterer = true;
     };
@@ -92,7 +94,8 @@ public:
     std::atomic<int> hoeren { normal };          // never saved, never in an export
     std::atomic<double> vorherFaktor { 1 };
 
-    enum KurvenLage { keineKurve, kurveWirkt, keinePosition, nimmtAuf, passtNicht, steht };
+    enum KurvenLage { keineKurve, kurveWirkt, keinePosition, nimmtAuf, passtNicht, steht, liveWirkt };
+    enum AutoModus { autoAus, autoSchreiben, autoLesen };
     std::atomic<int> lage { keineKurve };
     std::atomic<float> jetztRide { 0 }, jetztOffen { 1 };
     std::atomic<double> jetztSekunde { 0 };
@@ -128,6 +131,7 @@ public:
     enum Rolle { normaleRolle, balanceRolle, abgleichRolle };           // the last two: second instance at the end of the chain
     int rolle() const noexcept { return meineRolle; }
     void setzeRolle (int r) { meineRolle = r; }
+    Spurdaten::Daten spurdaten() const;          // for the other plugins
     const Pegel::Ergebnis& letztesErgebnis();    // cached
     juce::String warnung (const Pegel::Ergebnis&) const;                // the most important one
 
@@ -162,7 +166,11 @@ private:
     void parameterChanged (const juce::String&, float) override { kurveAlt.store (true); }
     void rechneKurve();                          // any thread but the audio thread (offline rendering may)
     void setzeFahrt (std::shared_ptr<const Pegel::Fahrt>);
-    template <typename T> void spieleKurve (juce::AudioBuffer<T>&, int kanaele, const Pegel::Fahrt*, double fest, std::int64_t pos, bool mitRide, bool mitPausen);
+    template <typename T> void spieleKurve (juce::AudioBuffer<T>&, int kanaele, const Pegel::Fahrt*, double fest, std::int64_t pos, bool mitRide, bool mitPausen, bool mitHand);
+    template <typename T> void spieleLive (juce::AudioBuffer<T>&, int kanaele, double fest);
+    template <typename T> void bassAusgleich (juce::AudioBuffer<T>&, int kanaele, const Pegel::Fahrt&, std::int64_t pos);
+    std::vector<float> andereSpuren() const;
+    void schreibeAutomation();
     template <typename T> void vergleiche (const juce::AudioBuffer<T>&, int kanaele, const Pegel::Fahrt&, std::int64_t pos, bool stumm);
     juce::MemoryBlock packe (const Pegel::Lerner&) const;
     void schreibe (juce::XmlElement&, const Pegel::Lerner&, const Pegel::Lerner::Filter&, const juce::MemoryBlock&) const;
@@ -181,7 +189,8 @@ private:
     const std::uint64_t besitzer = Verzeichnis::neueId();
     int platz = -1;
     juce::AudioProcessorParameter* bypass = nullptr;
-    std::atomic<float>* pGain = nullptr; std::atomic<float>* pRaster = nullptr; std::atomic<float>* pBypass = nullptr; std::atomic<float>* pRide = nullptr; std::atomic<float>* pStille = nullptr;
+    std::atomic<float>* pGain = nullptr; std::atomic<float>* pRaster = nullptr; std::atomic<float>* pBypass = nullptr; std::atomic<float>* pRide = nullptr; std::atomic<float>* pStille = nullptr; std::atomic<float>* pLive = nullptr; std::atomic<float>* pBassHz = nullptr; std::atomic<float>* pAutoModus = nullptr; std::atomic<float>* pAutoRide = nullptr;
+    std::atomic<float>* pL[8] {};               // controls of the live mode
 
     juce::CriticalSection zustandSperre;
     juce::String projektId = juce::Uuid().toDashedString(), instanzId = juce::Uuid().toDashedString();
@@ -209,11 +218,14 @@ private:
     const Pegel::Fahrt* letzteFahrt = nullptr; int letzteArt = 0;
     std::int64_t erwartet = -1; bool lief = false;
     struct { Pegel::Leser ride, hand, pausen, atmer; } leser;
+    struct { double q = 0, ride = 0, g = 1, g1 = 1, summe[2] {}, schnell = 0, stumm = 0; int z = 0; bool lief = false; } live;
+    double tiefFilter[2] {}; Pegel::Leser bassLeser; bool schreibt = false;
     int vBlock = -1, vGezaehlt = 0; float vSpitze = 0; unsigned vFalsch = 0; int vAktiv = 0; bool vPasst = true;
     std::atomic<bool> frisch { true }; std::int64_t freieZeit = 0;
     std::atomic<bool> laeuft { false };
     std::atomic<std::int64_t> letztePosition { 0 };
     double rate = 48000;
+    const Pegel::Fahrt* gemeldet = nullptr; int gemeldetSeit = 0; bool gemeldetFertig = true;
     bool warAmSpielen = false; int stillSeit = 0;
     juce::MemoryBlock gepackt; int gepacktFuer = -1; std::atomic<int> datenStand { 0 }; int uhr = 0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LevelProzessor)

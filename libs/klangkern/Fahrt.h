@@ -13,7 +13,7 @@ namespace Pegel
         std::vector<float> pegel;                // dB, the louder channel, with the measuring filters
         std::vector<float> oben;                 // dB without the range below 200 Hz (rumble is no singing)
         std::vector<float> spitze;               // dB, raw
-        std::vector<float> hz, ton;
+        std::vector<float> hz, ton, tiefAnteil;  // tiefAnteil: dB of the range below 200 Hz against everything
         std::vector<std::uint8_t> art;
         std::vector<Bereich> klaenge, atmer, slaute, luecken;
         std::vector<int> einsaetze;
@@ -40,11 +40,13 @@ namespace Pegel
         double kuerzeste = 0.5, schliessen = 0.2, oeffnen = 0.01, vorlauf = 0.02, nachlauf = 0.15, abstand = 4;
         std::vector<Korrektur> hand;
         std::vector<Songteil> teile;
+        std::vector<float> musik; double musikStaerke = 0, musikGrenze = 3;   // loudness of the other tracks, dB per second of the song
+        double bassHz = 200, bass = 0;                                // 0..1: less bass where the singer was closer to the microphone
         std::vector<double> offenLassen;                // pauses the user wants to keep, by a time inside them
     };
 
     struct Knoten { double t; double w; };              // between two nodes a half cosine
-    struct Einheit { double von, bis; float pegel, ride, hand; bool gewollt, gebunden; };
+    struct Einheit { double von, bis; float pegel, ride, hand, musik; bool gewollt, gebunden; };
 
     struct Vergleich { static constexpr int proSek = 20; };   // blocks of 50 ms
 
@@ -53,6 +55,7 @@ namespace Pegel
     {
         std::vector<Knoten> ride, hand;                 // dB. Two lists: the ride can be switched off alone
         std::vector<Knoten> pausen, atmer;              // factor 0..1
+        std::vector<Knoten> bass;                       // dB <= 0, only for the range below the shelf frequency
         std::vector<float> soll;                        // learned peak of every 50 ms in dB, > 100 = never learned
         double laut = -200;                             // peak level of the loud parts, for the comparison
         std::vector<Einheit> einheiten;                 // for the picture
