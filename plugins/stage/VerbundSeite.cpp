@@ -164,7 +164,7 @@ void VerbundSeite::paint (juce::Graphics& g)
         g.setColour (Look::C::accent); g.setFont (Look::font (12.0f, 2));
         g.drawText (T (titel[i]), r.removeFromTop (18), juce::Justification::centredLeft);
         g.setColour (Look::C::text); g.setFont (Look::font (13.0f));
-        if (i == 2) r = r.removeFromBottom (54);
+        if (i == 2) r = r.withTop (einmessen.getBottom() + 6);
         else        r = r.withTrimmedTop (4).withTrimmedBottom (i == 0 ? 40 : 0);
         g.drawFittedText (zeile[i], r, juce::Justification::topLeft, i == 2 ? 3 : 6, 1.0f);
     }
@@ -183,8 +183,11 @@ void VerbundSeite::resized()
     auto k = feld[0]; k = k.removeFromBottom (32);
     nimm.setBounds (k.removeFromLeft (118)); k.removeFromLeft (8); nimmAlle.setBounds (k.removeFromLeft (130));
     auto h = feld[2].withTrimmedTop (22);
-    auto z1 = h.removeFromTop (28); z1.removeFromLeft (86); rolle.setBounds (z1.removeFromLeft (120)); z1.removeFromLeft (8); einmessen.setBounds (z1.removeFromLeft (juce::jmin (140, z1.getWidth())));
+    auto z1 = h.removeFromTop (28); z1.removeFromLeft (86); rolle.setBounds (z1.removeFromLeft (juce::jmin (150, z1.getWidth())));
     h.removeFromTop (6);
     auto z2 = h.removeFromTop (26); z2.removeFromLeft (86); mitte.setBounds (z2.removeFromLeft (juce::jmin (268, z2.getWidth())));
-    einmessenNimm.setBounds (feld[2].getRight() - 118, z2.getBottom() + 4, 118, 28);
+    h.removeFromTop (6);
+    auto z3 = h.removeFromTop (28);
+    einmessen.setBounds (z3.removeFromLeft (136)); z3.removeFromLeft (8);
+    einmessenNimm.setBounds (z3.removeFromLeft (juce::jmin (118, z3.getWidth())));
 }

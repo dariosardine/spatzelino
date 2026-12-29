@@ -136,8 +136,12 @@ int REFERENZ_MAIN (int n, char** a)
         if (x.getSize() != y.getSize() || k == 0) { std::printf ("FAIL %s: Groesse\n", f.name); ++schlecht; continue; }
         for (size_t i = 0; i < k; ++i) { const double u = (double) p[i] - q[i]; e += u * u; s += (double) p[i] * p[i]; m = std::max (m, std::abs (u)); }
         const double db = e > 0 ? 10 * std::log10 (e / s) : -999, sp = m > 0 ? 20 * std::log10 (m) : -999;
-        const bool gut = db < -100;
-        std::printf ("%s %-16s Unterschied %7.1f dB relativ, Spitze %7.1f dBFS\n", gut ? "OK  " : "FAIL", f.name, db, sp); if (! gut) ++schlecht;
+        // The 32-bit version lost very small gain steps (width compensation, long ramps at high rates):
+        // up to 0.006 dB. The limit is 0.01 dB in level and -55 dB for the difference signal.
+        double s2 = 0; for (size_t i = 0; i < k; ++i) s2 += (double) q[i] * q[i];
+        const double pegel = s > 0 && s2 > 0 ? 10 * std::log10 (s2 / s) : 0;
+        const bool gut = db < -55 && std::abs (pegel) < 0.01;
+        std::printf ("%s %-16s Unterschied %7.1f dB relativ, Spitze %7.1f dBFS, Pegel %+.5f dB\n", gut ? "OK  " : "FAIL", f.name, db, sp, pegel); if (! gut) ++schlecht;
     }
     return schlecht ? 1 : 0;
 }

@@ -3758,10 +3758,10 @@ void SpatzelinoStageEditor::paint (juce::Graphics& g)
         const float w1 = juce::GlyphArrangement::getStringWidth (f1, word) + 1.5f * (float) word.length();
         juce::AttributedString as;
         as.append (word, f1, textColour);
-        g.drawText (word, t.withWidth (w1 + 10.0f), juce::Justification::centredLeft);
+        g.drawFittedText (word, t.withWidth (juce::jmin (w1 + 10.0f, t.getWidth())).toNearestInt(), juce::Justification::centredLeft, 1, 0.55f);   // small windows: narrower, never under the buttons
         g.setFont (f2);
         g.setColour (accent);
-        g.drawText (modeNames[juce::jlimit (0, 2, proc.getMode())], t.withTrimmedLeft (w1 + 4.0f), juce::Justification::centredLeft);
+        if (t.getWidth() > w1 + 60.0f) g.drawText (modeNames[juce::jlimit (0, 2, proc.getMode())], t.withTrimmedLeft (w1 + 4.0f), juce::Justification::centredLeft);
     }
     // cards: the views and the control panel
     Look::card (g, panelArea.toFloat(), 12.0f);
@@ -4475,7 +4475,10 @@ void PerspectiveView::drawRoom (juce::Graphics& g, const RoomGeo& r)
         juce::Path stagePoly;
         bool vis = true, first = true;
         auto add = [&] (float x, float y) { const auto p = proj (x, y, 0.0f, vis); if (first) { stagePoly.startNewSubPath (p); first = false; } else stagePoly.lineTo (p); };
-        for (int i = 0; i <= 40; ++i) add (x0 + (x1 - x0) * (float) i / 40.0f, y0);           // front edge
+        // the front edge passes close to the listener: equal steps in angle, not in metres
+        const float vorn = juce::jmax (0.2f, y0 - r.ly), w0 = std::atan ((x0 - r.lx) / vorn), w1 = std::atan ((x1 - r.lx) / vorn);
+        auto kante = [&] (int i, int n) { return r.lx + vorn * std::tan (w0 + (w1 - w0) * (float) i / (float) n); };
+        for (int i = 0; i <= 120; ++i) add (kante (i, 120), y0);                              // front edge
         for (int i = 0; i <= 20; ++i) add (x1, y0 + (r.d - 0.05f - y0) * (float) i / 20.0f);  // right side
         for (int i = 0; i <= 40; ++i) add (x1 - (x1 - x0) * (float) i / 40.0f, r.d - 0.05f);  // back
         for (int i = 0; i <= 20; ++i) add (x0, r.d - 0.05f - (r.d - 0.05f - y0) * (float) i / 20.0f);
@@ -4485,9 +4488,9 @@ void PerspectiveView::drawRoom (juce::Graphics& g, const RoomGeo& r)
         // front edge highlight
         juce::Path edge;
         first = true;
-        for (int i = 0; i <= 60; ++i)
+        for (int i = 0; i <= 120; ++i)
         {
-            const auto p = proj (x0 + (x1 - x0) * (float) i / 60.0f, y0, 0.0f, vis);
+            const auto p = proj (kante (i, 120), y0, 0.0f, vis);
             if (first) { edge.startNewSubPath (p); first = false; } else edge.lineTo (p);
         }
         g.setColour (juce::Colour (0xffc89a62).withAlpha (0.55f));
@@ -4936,8 +4939,47 @@ void PerspectiveView::drawSources (juce::Graphics& g)
         // icon + name
         const float iconSize = juce::jlimit (9.0f, 64.0f, rad * 0.95f);
         drawIcon (g, s.icon, juce::Rectangle<float> (iconSize, iconSize).withCentre (c), juce::Colours::white.withAlpha ((isOwn ? 0.95f : 0.85f) * dim));
+        const auto handle = juce::Rectangle<float> (2.0f * rad, 2.0f * rad).withCentre (c);
+        if (s.locked)
+            drawLock (g, { handle.getX() + rad * 0.3f - 6.0f, handle.getY() + rad * 0.3f - 6.0f }, textColour);
+        auto badge = [&] (const char* txt, juce::Colour col, float xOff)
+        {
+            auto r = juce::Rectangle<float> (15.0f, 13.0f).withCentre ({ c.x - rad * 0.72f + xOff, c.y + rad * 0.72f + 2.0f });
+            g.setColour (col); g.fillRoundedRectangle (r, 3.0f);
+            g.setColour (juce::Colours::black); g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+            g.drawText (txt, r, juce::Justification::centred);
+        };
+        if (s.mute) badge ("M", juce::Colour (0xffe0a040), 0.0f);
+        if (s.solo) badge ("S", juce::Colour (0xffe8d84a), s.mute ? 17.0f : 0.0f);
+    }
+
+    // ---- pass 3: names and height badges on top of everything, moved apart where they would collide
+    std::vector<juce::Rectangle<float>> belegt;
+    auto frei = [&belegt] (juce::Rectangle<float> r, float dx, float dy)
+    {
+        for (int versuch = 0; versuch < 4; ++versuch)
+        {
+            bool trifft = false;
+            for (auto& q : belegt) trifft = trifft || q.reduced (3.0f, 2.0f).intersects (r.reduced (3.0f, 2.0f));
+            if (! trifft) break;
+            r = r.translated (dx, dy);
+        }
+        belegt.push_back (r);
+        return r;
+    };
+    for (auto it = items.rbegin(); it != items.rend(); ++it)      // the near ones keep their place
+    {
+        const auto& s = *it->s;
+        const auto& v = it->v;
+        const bool isOwn = s.local == &proc, isSelected = bird.selected.count (s.slot) > 0;
+        const float dim = s.mutedNow ? 0.35f : 1.0f, rad = v.radius;
+        const float level = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (s.level, -60.0f) + 60.0f) / 60.0f);
+        const auto c = v.centre;
+        float rechts = c.x + rad * 0.72f;                         // a wide source carries the badge at its right end
+        if (images && s.imgOut.valid && panX (s.imgOut.hi) - panX (s.imgOut.lo) > 2.0f * rad) rechts = panX (s.imgOut.hi) - 6.0f;
+        if (rechts > viewArea().getRight() - 40.0f) rechts = viewArea().getRight() - 40.0f;
         const float nameY = c.y + rad + (images && s.imgIn.valid && (isSelected || isOwn) ? 20.0f : 10.0f);
-        const auto nameBox = juce::Rectangle<float> (juce::jmax (84.0f, rad * 2.6f), 15.0f).withCentre ({ c.x, nameY });
+        const auto nameBox = frei (juce::Rectangle<float> (juce::jmax (84.0f, rad * 2.6f), 15.0f).withCentre ({ c.x, nameY }), 0.0f, 13.0f);
         g.setFont (juce::FontOptions (juce::jlimit (10.0f, 14.0f, rad * 0.45f), isOwn ? juce::Font::bold : juce::Font::plain));
         g.setColour (juce::Colours::black.withAlpha (0.6f * dim));
         g.drawFittedText (s.name, nameBox.translated (0.0f, 1.0f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
@@ -4947,7 +4989,7 @@ void PerspectiveView::drawSources (juce::Graphics& g)
         // height badge + "little height audible" hint
         if (std::abs (s.effHeight) >= 0.5f)
         {
-            const auto tag = juce::Rectangle<float> (40.0f, 14.0f).withCentre ({ c.x + rad * 0.72f + 18.0f, c.y - rad * 0.72f - 4.0f });
+            const auto tag = frei (juce::Rectangle<float> (40.0f, 14.0f).withCentre ({ rechts + 18.0f, c.y - rad * 0.72f - 4.0f }), 42.0f, 0.0f);
             g.setColour ((s.effHeight > 0 ? heightUp : heightDown).withAlpha (0.9f * dim));
             g.fillRoundedRectangle (tag, 4.0f);
             g.setColour (juce::Colours::black);
@@ -4962,18 +5004,6 @@ void PerspectiveView::drawSources (juce::Graphics& g)
                 g.drawText ("~", w, juce::Justification::centred);
             }
         }
-        const auto handle = juce::Rectangle<float> (2.0f * rad, 2.0f * rad).withCentre (c);
-        if (s.locked)
-            drawLock (g, { handle.getX() + rad * 0.3f - 6.0f, handle.getY() + rad * 0.3f - 6.0f }, textColour);
-        auto badge = [&] (const char* txt, juce::Colour col, float xOff)
-        {
-            auto r = juce::Rectangle<float> (15.0f, 13.0f).withCentre ({ c.x - rad * 0.72f + xOff, c.y + rad * 0.72f + 2.0f });
-            g.setColour (col); g.fillRoundedRectangle (r, 3.0f);
-            g.setColour (juce::Colours::black); g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
-            g.drawText (txt, r, juce::Justification::centred);
-        };
-        if (s.mute) badge ("M", juce::Colour (0xffe0a040), 0.0f);
-        if (s.solo) badge ("S", juce::Colour (0xffe8d84a), s.mute ? 17.0f : 0.0f);
     }
 }
 

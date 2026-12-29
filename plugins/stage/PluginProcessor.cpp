@@ -528,7 +528,7 @@ void SpatzelinoStageProcessor::prepareToPlay (double sampleRate, int samplesPerB
     // rate and every host buffer size; larger host blocks are split (no buffer overruns)
     chunkSize = juce::jlimit (32, 2048, nextPow2 ((int) std::ceil (sr / 375.0)));
     RoomModel::warmUp();   // calibration constants: never computed on the audio thread
-    Dsp::sincTable();      // interpolation table, built once
+    Dsp::sincTable(); Dsp::sincKurz();      // interpolation table, built once
     heightFilter.prepare (sampleRate);
 
     for (auto* g : { &gMidL, &gMidR, &gSide, &gFeed })
@@ -762,8 +762,17 @@ void SpatzelinoStageProcessor::readAbDelay (juce::AudioBuffer<double>& out, int 
 //==============================================================================
 // Everything between input and output runs in the 64-bit block 'arbeit'. With a 32-bit host the
 // result is rounded exactly once, here at the output.
+// Copies between host and working block keep even denormal numbers (neutral = bit for bit), the
+// signal processing in between flushes them.
+struct MitDenormalen
+{
+    juce::ScopedNoDenormals merker;      // restores the mode at the end
+    MitDenormalen() { juce::FloatVectorOperations::disableDenormalisedNumberSupport (false); }
+};
+
 template <typename T> void SpatzelinoStageProcessor::inArbeit (juce::AudioBuffer<T>& b, int start, int len)
 {
+    const MitDenormalen genau;
     const bool mono = getTotalNumInputChannels() < 2;
     for (int ch = 0; ch < 2; ++ch)
     {
@@ -774,6 +783,7 @@ template <typename T> void SpatzelinoStageProcessor::inArbeit (juce::AudioBuffer
 }
 template <typename T> void SpatzelinoStageProcessor::ausArbeit (juce::AudioBuffer<T>& b, int start, int len)
 {
+    const MitDenormalen genau;
     for (int ch = 0; ch < 2; ++ch)
     {
         const auto* q = arbeit.getReadPointer (ch);
@@ -1566,6 +1576,7 @@ void SpatzelinoStageProcessor::processTrack (juce::AudioBuffer<double>& buffer)
                         * juce::Decibels::decibelsToGain (erMaxDb + refl.levelDb + pattern.erDb * away + compensationDb)
                         * (wert (erAmountParam) / 50.0);
     setSm (erGain, erOn ? erLevel * duckGain : 0.0);
+    const bool scharf = neuerKlang.load (std::memory_order_relaxed) && sr < 150000.0;   // full treble while the source moves
     const bool hermiteTaps = sr < 150000.0;   // above, linear interpolation is already flat to 0.1 dB at 20 kHz
 
     // ---- reverb feed (constant level and colour = diffuse field), pre-delay in the Return --
@@ -1756,7 +1767,7 @@ void SpatzelinoStageProcessor::processTrack (juce::AudioBuffer<double>& buffer)
                 {
                     const int t = activeTaps[a];
                     const double delay = tapDelayPrev[t] + (tapDelayNow[t] - tapDelayPrev[t]) * frac + erOffset;
-                    const double v = hermiteTaps ? readHermite (dl, dlMask, delayWrite, delay) : readLinear (dl, dlMask, delayWrite, delay);
+                    const double v = scharf ? Dsp::readSincMit (Dsp::sincKurz(), dl, dlMask, delayWrite, juce::jmax (8.0, delay)) : hermiteTaps ? readHermite (dl, dlMask, delayWrite, delay) : readLinear (dl, dlMask, delayWrite, delay);
                     const double gL = tapLPrev[t] + (tapLNow[t] - tapLPrev[t]) * frac;
                     const double gR = tapRPrev[t] + (tapRNow[t] - tapRPrev[t]) * frac;
                     oL[tapOrder[t]] += (double) (v * gL);
@@ -3162,6 +3173,7 @@ void SpatzelinoStageProcessor::setStateInformation (const void* data, int sizeIn
                 Shm::region().listenerY.store ((float) tree.getProperty ("listenerY"));
             }
             apvts.replaceState (tree);
+            neuerKlang.store (getKlangversion() >= 2);
             if (alt) if (auto* prm = apvts.getParameter ("reverbSound")) prm->setValueNotifyingHost (0.0f);
             groupRestored = false;     // the saved group name/level/send may be restored again
             stateLoaded.store (true);

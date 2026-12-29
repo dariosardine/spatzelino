@@ -265,11 +265,11 @@ static void bitPerfectTests (double sr, int bs)
 static void frontPanTests (double sr, int bs)
 {
     const juce::String at = " @ " + juce::String (sr / 1000.0, 1) + " kHz";
-    auto lawMono = [] (double pos, float& l, float& r)
+    auto lawMono = [] (double pos, double& l, double& r)
     {
         const double a = (pos + 1.0) * juce::MathConstants<double>::pi * 0.25;
-        l = pos >= 1.0 ? 0.0f : (float) (std::cos (a) * juce::MathConstants<double>::sqrt2);
-        r = pos <= -1.0 ? 0.0f : (float) (std::sin (a) * juce::MathConstants<double>::sqrt2);
+        l = pos >= 1.0 ? 0.0 : std::cos (a) * juce::MathConstants<double>::sqrt2;
+        r = pos <= -1.0 ? 0.0 : std::sin (a) * juce::MathConstants<double>::sqrt2;
     };
     for (int mono = 0; mono < 2; ++mono)
         for (float panPct : { -100.0f, -63.0f, -20.0f, 35.0f, 80.0f, 100.0f })
@@ -281,8 +281,8 @@ static void frontPanTests (double sr, int bs)
             p.setBusesLayout (layout);
             p.prepareToPlay (sr, bs);
             setP (p, "pan", panPct);
-            const float pan = p.apvts.getRawParameterValue ("pan")->load() / 100.0f;
-            float ml, mr; lawMono (pan, ml, mr);
+            const double pan = (double) p.apvts.getRawParameterValue ("pan")->load() / 100.0;
+            double ml, mr; lawMono (pan, ml, mr);
             juce::Random rng (3);
             juce::AudioBuffer<float> buf (2, bs); juce::MidiBuffer midi;
             long long wrong = 0;
@@ -304,7 +304,7 @@ static void frontPanTests (double sr, int bs)
                 {
                     if (mono)
                     {
-                        if (buf.getSample (0, i) != inL[i] * ml || buf.getSample (1, i) != inL[i] * mr) ++wrong;
+                        if (buf.getSample (0, i) != (float) (inL[i] * ml) || buf.getSample (1, i) != (float) (inL[i] * mr)) ++wrong;   // rounded exactly once
                         continue;
                     }
                     const double M = 0.5 * (inL[i] + inR[i]), S = 0.5 * (inL[i] - inR[i]);

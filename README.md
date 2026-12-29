@@ -2,7 +2,7 @@
 
 Gemeinsames Projekt aller Spatzelino-Plugins (D∆RIO). Ein Projekt, viele VST3-Plugins, ein gemeinsames Fundament.
 
-Stand Dezember 2026: Level (Pegel einrichten) und Messen (Analyse) sind gebaut, weitere folgen. Gemacht für Cubase unter Windows.
+Stand Dezember 2026: Level (Pegel einrichten), Messen (Analyse) und Stage (Bühne, Panorama, Raum) sind gebaut, weitere folgen. Gemacht für Cubase unter Windows.
 
 | Ordner | Inhalt |
 |---|---|
@@ -17,7 +17,7 @@ Stand Dezember 2026: Level (Pegel einrichten) und Messen (Analyse) sind gebaut, 
 
 ## Bauen
 
-Der Lauf „Messen schnell“ baut nur Messen, „Bau und Pruefung“ alles.
+Die Läufe „Messen schnell“ und „Stage schnell“ bauen nur ein Plugin, „Bau und Pruefung“ alles.
 Jeder Push auf `familie` baut unter Windows und prüft mit eigenen Tests, Steinbergs VST3-Validator und pluginval (Stufe 10).
 Das fertige Plugin liegt als Artefakt „Spatzelino-Windows“ im Lauf.
 

@@ -878,6 +878,7 @@ static void cpuMeasure()
         {
             SpatzelinoStageProcessor p, feeder;
             setup (p);
+            if (room) setP (feeder, "sendA", 0.0f);     // the reverb really gets signal (a silent one sleeps)
             p.prepareToPlay (sr, bs); feeder.prepareToPlay (sr, bs);
             if (room) for (int k = 0; k < 40 && p.getRt60Mid() <= 0.0f; ++k) pump (50);
             pump (100);

@@ -37,3 +37,19 @@
 **29.12.2026, Nachtrag Messen: Fader werden ausgerechnet, nicht erfragt.** VST3 gibt Plugins den Faderstand nicht. Die Energien aller Spuren müssen in jedem Moment und jedem Frequenzbereich die Summe ergeben, daraus folgt der Weg jeder Spur in den Mix (libs/messkern/Mischung.cpp). Wo das nicht eindeutig ist, steht ein Strich statt einer Zahl.
 
 **Tonart und Tempo legt Dario fest, nicht das Plugin.** Die Messung schlägt vor, ein Klick übernimmt. Die Songkarte liegt im Cubase-Projekt und als Songkarte.xml für die anderen Plugins, der Vorschlag für Stage als Balance.xml. Beide Dateien ändern nie von selbst einen Klang.
+
+## Stage-Umbau (29.12.2026)
+
+**Alles zwischen Ein- und Ausgang rechnet in einem 64-Bit-Block.** Mit einem 32-Bit-Host wird genau einmal am Ausgang gerundet.
+
+**Eigene Faltung statt der von JUCE.** JUCE faltet nur in 32 Bit. Die eigene arbeitet auf einem festen Raster von 64 Samples, ohne Latenz und mit verteilter Last. Das Ergebnis hängt nicht von der Blockgröße ab.
+
+**Unterschied zur alten Version: höchstens 0,006 dB.** Die 32-Bit-Version verlor sehr kleine Lautstärkeschritte (Breitenausgleich, lange Rampen bei hohen Raten). Das ist jetzt richtig und wird nicht nachgebaut.
+
+**Speicher der Hall-Wege nur bei Bedarf.** Der gemeinsame Speicher ist reserviert, belegt wird nur der Teil der wirklich benutzten Spuren.
+
+**Hall-Wege, Hüllkurvenfolger und „Platz für Gesang“ hören live auf andere Spuren.** Das ist die Ausnahme von „nur Gelerntes verändert den Klang“: Sie sind ab Werk aus und wirken nur, wenn man sie einschaltet, wie ein selbst gelegter Sidechain.
+
+**Ein Send auf „Aus“ bleibt aus, auch wenn der Gruppen-Hall hochgeht.** Aus heißt aus.
+
+**Gruppen- und Hörer-Regler folgen anderen Spuren erst nach dem Stopp.** Sonst schreibt Cubase bei Schreib-Automation dieselbe Bewegung auf jede Spur. Hörbar wirkt der gemeinsame Wert sofort überall.

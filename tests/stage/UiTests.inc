@@ -36,7 +36,7 @@ static void uiTests()
         const int profiPages = EditorTestAccess::pages (e);
         SpatzelinoStageEditor::setProfiMode (false); EditorTestAccess::refresh (e);
         const int simplePages = EditorTestAccess::pages (e);
-        check (profiPages == 10 && simplePages == 2, "Spur: Profi 10 Seiten in 4 Gruppen, Einfach 2 Seiten", simplePages);
+        check (profiPages == 11 && simplePages == 3, "Spur: Profi 11 Seiten in 5 Gruppen, Einfach 3 Seiten", simplePages);
         check (EditorTestAccess::hidden (e).isEmpty(), "Einfach: keine versteckten Einstellungen aktiv (Standard)", EditorTestAccess::hidden (e).size());
         setP (t, "dopplerOn", 1.0f); setP (t, "monoBassOn", 1.0f);
         const auto h = EditorTestAccess::hidden (e);

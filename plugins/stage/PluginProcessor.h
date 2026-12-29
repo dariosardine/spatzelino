@@ -81,7 +81,7 @@ public:
     // Dario switches; new instances get the newest one.
     static constexpr int neuesteKlangversion = 2;
     int  getKlangversion() const { return (int) apvts.state.getProperty ("klangversion", neuesteKlangversion); }
-    void setKlangversion (int v) { apvts.state.setProperty ("klangversion", v, nullptr); setParameterValue ("reverbSound", v >= 2 ? 1.0f : 0.0f); irDirty.store (true); }
+    void setKlangversion (int v) { apvts.state.setProperty ("klangversion", v, nullptr); neuerKlang.store (v >= 2); setParameterValue ("reverbSound", v >= 2 ? 1.0f : 0.0f); irDirty.store (true); }
     juce::Colour getTrackColour() const;
     int getIconCategory() const;
     int getIconSetting() const;
@@ -192,6 +192,7 @@ public:
     std::atomic<int>   currentSampleRate { 0 };
     std::atomic<bool>  isNeutral { false };
     std::atomic<bool>  isPlaying { false };
+    std::atomic<bool>  neuerKlang { true };
     std::atomic<bool>  schlaeftJetzt { false };    // silent for a while: no audio is computed
     std::atomic<float> compareGainDb { 0.0f };
     std::atomic<bool>  isMutedNow { false };

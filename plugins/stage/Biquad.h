@@ -131,14 +131,14 @@ namespace Dsp
     // ---- fractional delay for the direct sound: 24-tap Kaiser-windowed sinc ---------------
     // (beta = 8, cut-off 0.95 x Nyquist, 512 phases with linear interpolation between them).
     // Flat within 0.15 dB up to 0.8 x Nyquist for every fraction (16 kHz at 44.1 kHz: -0.001 dB).
-    struct SincTable
+    template <int laenge> struct Sinc
     {
-        static constexpr int taps = 24, half = 12, phases = 512;
+        static constexpr int taps = laenge, half = laenge / 2, phases = 512;
         double h[phases + 1][taps];
-        SincTable()
+        Sinc()
         {
             auto besselI0 = [] (double x) { double sum = 1.0, t = 1.0; for (int k = 1; k < 40; ++k) { t *= (x / (2.0 * k)) * (x / (2.0 * k)); sum += t; } return sum; };
-            const double beta = 8.0, fc = 0.95, i0b = besselI0 (beta);
+            const double beta = laenge > 16 ? 8.0 : 5.0, fc = laenge > 16 ? 0.95 : 0.97, i0b = besselI0 (beta);
             for (int p = 0; p <= phases; ++p)
             {
                 const double frac = (double) p / phases;
@@ -156,28 +156,31 @@ namespace Dsp
             }
         }
     };
+    using SincTable = Sinc<24>;       // direct sound
+    using SincKurz = Sinc<12>;        // moving reflections (sound version 2)
     inline const SincTable& sincTable() { static const SincTable t; return t; }
+    inline const SincKurz& sincKurz() { static const SincKurz t; return t; }
 
     // reads buf at (writePos - delay); needs delay >= SincTable::half + 1 samples
-    inline double readSinc (const double* buf, int mask, int writePos, double delay)
+    template <typename Tabelle> inline double readSincMit (const Tabelle& T, const double* buf, int mask, int writePos, double delay)
     {
         const double rp = (double) writePos - delay;
         const double fl = std::floor (rp);
         const int i0 = (int) fl;
         const double frac = (double) (rp - fl);
         if (frac == 0.0) return buf[i0 & mask];   // whole samples: exact copy
-        const auto& T = sincTable();
-        const double pos = frac * (double) SincTable::phases;
-        const int pi = juce::jmin (SincTable::phases - 1, (int) pos);
+        const double pos = frac * (double) Tabelle::phases;
+        const int pi = juce::jmin (Tabelle::phases - 1, (int) pos);
         const double pf = pos - (double) pi;
         const double* h0 = T.h[pi];
         const double* h1 = T.h[pi + 1];
-        const int first = i0 - (SincTable::half - 1);
+        const int first = i0 - (Tabelle::half - 1);
         double acc = 0.0;
-        for (int m = 0; m < SincTable::taps; ++m)
+        for (int m = 0; m < Tabelle::taps; ++m)
             acc += (h0[m] + (h1[m] - h0[m]) * pf) * buf[(first + m) & mask];
         return acc;
     }
+    inline double readSinc (const double* buf, int mask, int writePos, double delay) { return readSincMit (sincTable(), buf, mask, writePos, delay); }
 
     // ---- air absorption -------------------------------------------------------------------
     // ISO 9613-1:1993, eq. (3)-(5): pure-tone attenuation coefficient in dB per metre.
