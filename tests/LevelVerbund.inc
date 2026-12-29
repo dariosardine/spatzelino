@@ -62,6 +62,7 @@ static void verbund()
     const auto xa = spieleAb<double> (a, ka, 28), xb = spieleAb<double> (b, kb, 28); double d = 0; for (int i = 0; i < xa.getNumSamples(); ++i) d = std::max (d, std::abs (xa.getSample (0, i) * 0.6 - xb.getSample (0, i)));
     pruefe (d < 1e-12 && b.passtNichtBei.load() < 0, "Paar: Stereobild bleibt in jedem Sample, Abweichung " + juce::String (d, 16));
     juce::MemoryBlock m; b.getStateInformation (m); { LevelProzessor q; q.setStateInformation (m.getData(), (int) m.getSize()); pruefe (q.gruppe() == 1 && gleich (xb, spieleAb<double> (q, kb, 28)) && q.passtNichtBei.load() < 0 && ! q.neuesNichtAngewendet(), "Paar nach dem Laden Bit fuer Bit gleich"); }
+    { bool fertig = true; for (auto& z : Verbund::uebersicht()) if (z.gruppe == 1) fertig = fertig && z.status == "angewendet"; pruefe (fertig, "Uebersicht: Gruppe gilt als angewendet"); }
     pruefe (! Verbund::busWartet (c), "Danach darf der Bus lernen");
     // switches
     juce::MemoryBlock v1, v2; a.getStateInformation (v1); Verbund::zentral().store (Verbund::ausAlles); const auto aus = spieleAb<double> (a, ka, 28); juce::AudioBuffer<double> ein (2, aus.getNumSamples()); for (int k = 0; k < 2; ++k) for (int i = 0; i < ein.getNumSamples(); ++i) ein.setSample (k, i, ka (i / 48000.0, k));

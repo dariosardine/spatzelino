@@ -874,7 +874,7 @@ void LevelProzessor::setzeAllesZurueck()
     if (sperre) return;
     merkeStand();
     for (auto* p : getParameters()) if (p != bypass && ! juce::exactlyEqual (p->getValue(), p->getDefaultValue())) { p->beginChangeGesture(); p->setValueNotifyingHost (p->getDefaultValue()); p->endChangeGesture(); }
-    preEingerechnet = 0;
+    versatz = versatz + preEingerechnet; preEingerechnet = 0;      // Cubase still adds it, the curve has to know
     merkeStand();
 }
 
