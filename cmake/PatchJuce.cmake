@@ -75,4 +75,9 @@ insert_after("${M}" "bool doesAnyJuceCompHaveFocus()
             return ! (spatzelinoDown && spatzelinoReleased && ! isOverAnyMenu()
                       && ! (componentAttachedTo != nullptr && componentAttachedTo->reallyContains (componentAttachedTo->getMouseXYRelative(), true)));
 " "menufocus")
+set(N "${JUCE_DIR}/modules/juce_gui_basics/native/juce_Windowing_windows.cpp")
+insert_after("${N}" "if ((peer->getStyleFlags() & windowIsTemporary) != 0)"
+"
+                            // SPATZELINO:killfocus - the host took the focus back: keep the menu (the menu itself watches for a change of program)
+                            if (DWORD spatzelinoPid = 0; wParam != 0 && (GetWindowThreadProcessId ((HWND) wParam, &spatzelinoPid), spatzelinoPid != GetCurrentProcessId()))" "killfocus")
 message(STATUS "PatchJuce: hooks present")

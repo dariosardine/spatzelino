@@ -71,6 +71,8 @@ static void auswahlTests()
     check (l.size() > 0, "Auswahlfelder gefunden", l.size());
     for (auto* b : l)
     {
+        auto* oben = ed->getComponentAt (ed->getLocalPoint (b, b->getLocalBounds().getCentre()));
+        check (oben != nullptr && (oben == b || b->isParentOf (oben)), "Auswahlfeld liegt frei: " + b->getTitle() + " " + b->getBounds().toString() + (oben != nullptr ? juce::String (" oben: ") + typeid (*oben).name() + oben->getName() + oben->getBounds().toString() : juce::String()), 0);
         const auto mitte = b->getLocalBounds().getCentre().toFloat();
         auto src = juce::Desktop::getInstance().getMainMouseSource();
         const auto jetzt = juce::Time::getCurrentTime();
