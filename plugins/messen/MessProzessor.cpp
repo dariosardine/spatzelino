@@ -292,7 +292,7 @@ void MessProzessor::hoereReferenz (bool an)
     if (! an) { if (hoeren.load() == referenz) hoeren = normal; return; }
     if (gewaehlteReferenz < 0 || gewaehlteReferenz >= (int) referenzen.size()) return;
     auto r = referenzen[(size_t) gewaehlteReferenz]; if (r->ton == nullptr || std::abs (r->tonRate - rate) > 0.5) { if (r->pfad.isEmpty()) letzteMeldung = U8 ("Das ist ein Schnitt aus vielen Songs, den kann man nicht anhören."); else if (juce::File (r->pfad).existsAsFile()) ladeReferenz (juce::File (r->pfad)); else { r->fehlt = true; letzteMeldung = U8 ("Die Datei der Referenz ist nicht mehr da. Die Messwerte bleiben."); } return; }
-    double ich = -200; { const std::lock_guard sl (kern.schloss); ich = werteAus (kern.song, 0, kern.song.size()).i; if (ich <= -70) ich = werteAus (kern.strom, 0, kern.strom.size()).i; }
+    double ich = -200; { const std::lock_guard sl (kern.schloss); ich = werteAus (kern.song, 0, songEnde (kern.song)).i; if (ich <= -70) ich = werteAus (kern.strom, 0, kern.strom.size()).i; }
     double g = ich > -70 && r->werte.i > -70 ? ich - r->werte.i : 0; g = juce::jmin (g, -0.1 - r->werte.spitze()); hoerGain = std::pow (10.0, g / 20); gehalten.push_back (r); refFuerAudio.store (r.get()); hoeren = referenz;
 }
 void MessProzessor::ladeOrdner (const juce::File& o)
@@ -322,7 +322,7 @@ Klangbild MessProzessor::zielbereich() const { if (referenzen.size() > 0) { cons
 
 void MessProzessor::merkeStand (const juce::String& n)
 {
-    Stand s; s.name = n; s.zeit = juce::Time::currentTimeMillis(); { const std::lock_guard sl (kern.schloss); s.w = werteAus (kern.song, 0, kern.song.size()); s.bild = klangbild (kern.song, 0, kern.song.size()); }
+    Stand s; s.name = n; s.zeit = juce::Time::currentTimeMillis(); { const std::lock_guard sl (kern.schloss); s.w = werteAus (kern.song, 0, songEnde (kern.song)); s.bild = klangbild (kern.song, 0, kern.song.size()); }
     if (s.w.i > -70) { staende.push_back (s); if (staende.size() > 30) staende.erase (staende.begin()); updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); }
 }
 std::vector<MessProzessor::Teil> MessProzessor::teile() const

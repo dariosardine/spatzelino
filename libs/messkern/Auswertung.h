@@ -4,6 +4,8 @@
 // Everything that is worked out from the measured data: key, tempo, mix check, comparisons.
 namespace Mess
 {
+// where the sound of the song ends: played silence behind it must not count for RMS, crest and DR
+inline size_t songEnde (const std::vector<Zelle>& z) { size_t n = z.size(); while (n > 0 && z[n - 1].q[0] + z[n - 1].q[1] < 1e-12f) --n; return n; }
 struct Tonart { int grundton = 0; bool moll = false; double anteil = 0; };                           // anteil: 0..1
 std::vector<Tonart> tonarten (const std::array<double, 12>& chroma);                                 // best first
 std::array<double, 12> chroma (const std::vector<Zelle>&, size_t von, size_t bis);
