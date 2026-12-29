@@ -55,8 +55,39 @@ static void tabTests()
     SpatzelinoStageEditor::setProfiMode (vorher);
 }
 
+static void findeBoxen (juce::Component& c, juce::Array<juce::ComboBox*>& l)
+{
+    for (auto* k : c.getChildren()) { if (auto* b = dynamic_cast<juce::ComboBox*> (k)) if (b->isShowing()) l.add (b); findeBoxen (*k, l); }
+}
+
+// every choice box must open on a click and stay open (found in Cubase on 29.12.2026: no box opened)
+static void auswahlTests()
+{
+    SpatzelinoStageProcessor p; p.prepareToPlay (48000, 512); pump (50);
+    const bool vorher = SharedStage::get().profiMode(); SpatzelinoStageEditor::setProfiMode (true);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+    ed->addToDesktop (0); ed->setVisible (true); ed->toFront (true); pump (400); juce::Component::unfocusAllComponents(); pump (50);
+    juce::Array<juce::ComboBox*> l; findeBoxen (*ed, l);
+    check (l.size() > 0, "Auswahlfelder gefunden", l.size());
+    for (auto* b : l)
+    {
+        const auto mitte = b->getLocalBounds().getCentre().toFloat();
+        auto src = juce::Desktop::getInstance().getMainMouseSource();
+        const auto jetzt = juce::Time::getCurrentTime();
+        juce::MouseEvent e (src, mitte, juce::ModifierKeys::leftButtonModifier, 1.0f, 0, 0, 0, 0, b, b, jetzt, mitte, jetzt, 1, false);
+        b->mouseDown (e); pump (20);
+        const bool offen1 = b->isPopupActive();
+        b->mouseUp (e); pump (600);
+        const bool offen2 = b->isPopupActive();
+        check (offen1 && offen2, "Auswahlfeld geht auf und bleibt offen: " + b->getTitle(), offen1 + 2 * offen2);
+        juce::PopupMenu::dismissAllActiveMenus(); pump (100);
+    }
+    ed = nullptr; SpatzelinoStageEditor::setProfiMode (vorher);
+}
+
 static void uiTests()
 {
+    auswahlTests();
     tabTests();
     const bool profiBefore = SharedStage::get().profiMode();
     // 1. Einfach / Profi pages and the hint for hidden active settings

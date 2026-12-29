@@ -1,4 +1,7 @@
-# JUCE does not hand on two things that Spatzelino needs from the VST3 host:
+# (1) Menus: Cubase takes the keyboard focus back right after a click into a plug-in. JUCE then closes a
+#     choice box again at once (it opens on mouse-down, while the focus is still there). The menu now stays
+#     until the person chooses, clicks elsewhere or changes to another program.
+# (2) JUCE does not hand on two things that Spatzelino needs from the VST3 host:
 #  - the full channel information (unique channel id, position before/after the fader ...)
 #  - the raw process data (chord field, chord and scale events, offline / prefetch mode)
 # This script adds two small hooks. It stops the build if JUCE changes and a place is not found.
@@ -54,4 +57,22 @@ insert_after("${W}" "if ((processSetup.symbolicSampleSize == Vst::kSample64) != 
         if (auto* ext = pluginInstance->getVST3ClientExtensions())
             ext->spatzelinoProcessData (&data, (int) data.processMode);
 " "process")
+set(M "${JUCE_DIR}/modules/juce_gui_basics/menus/juce_PopupMenu.cpp")
+insert_after("${M}" "hasAnyJuceCompHadFocus = false, keyboardHasEntered = false;"
+"
+    bool spatzelinoReleased = false;   // SPATZELINO:menumember" "menumember")
+insert_after("${M}" "bool doesAnyJuceCompHaveFocus()
+    {
+        if (! detail::WindowingHelpers::isForegroundOrEmbeddedProcess (componentAttachedTo))
+            return false;"
+"
+
+        // SPATZELINO:menufocus
+        const bool spatzelinoDown = ComponentPeer::getCurrentModifiersRealtime().isAnyMouseButtonDown();
+        if (! spatzelinoDown)
+            spatzelinoReleased = true;
+        if (windowCreationTime != 0)
+            return ! (spatzelinoDown && spatzelinoReleased && ! isOverAnyMenu()
+                      && ! (componentAttachedTo != nullptr && componentAttachedTo->reallyContains (componentAttachedTo->getMouseXYRelative(), true)));
+" "menufocus")
 message(STATUS "PatchJuce: hooks present")
