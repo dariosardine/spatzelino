@@ -111,7 +111,7 @@ public:
     // spectra
     Spektrum::Bild live, summe, halt; double summenGewicht = 0; std::array<double, terzen> terz {}, terzMax {};
     std::array<float, spalten> ruhe {};                // quietest spectrum, for noise and hum
-    std::uint32_t bildNr = 0; bool wirdGezeigt = true;
+    std::uint32_t bildNr = 0; bool wirdGezeigt = true, nurPegel = false;       // nurPegel: only levels and loudness, about ten times faster
     // memories
     std::vector<Kurz> strom;                           // since reset, one after the other
     std::vector<Zelle> song;                           // by position

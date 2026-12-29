@@ -80,6 +80,7 @@ public:
     // a file checked from start to end, faster than real time
     struct Datei { bool da = false; juce::String name, format; Mess::Werte w; std::vector<Mess::Zelle> song; std::vector<Mess::Welle> wellen; std::vector<Mess::Ereignis> ereignisse; double rate = 0, sekunden = 0, stillAnfang = 0, stillEnde = 0, gleich = 0; int bits = 0, kanaele = 0; Mess::Klangbild bild; std::array<double, 12> chroma {}; Mess::Tempo tempo;
         juce::String pfad, codec, dekodiert, tagGain; bool verlustfrei = false, tagDa = false; double tagDb = 0, gleichK[2] {}; juce::int64 bytes = 0, samples = 0; int bitsBenutzt = 0; Mess::Inhalt inhalt; std::vector<juce::uint8> fein[2]; static constexpr int feinN = 900; struct Ogg { int kbit; double spitze, lufs; }; std::vector<Ogg> ogg; };
+    static void oggProbe (const juce::File&, Datei&);      // encode for real and measure again
     std::shared_ptr<const Datei> datei; void pruefeDatei (const juce::File&);
     static bool analysiere (const juce::File&, Datei&, bool mitOgg, std::shared_ptr<juce::AudioBuffer<float>>* ton = nullptr, std::vector<Mess::Anschlag>* schlaege = nullptr);
 

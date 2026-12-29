@@ -250,6 +250,7 @@ void Messwerk::verarbeite (const Stueck& st)
         }
     };
     // the attack search needs the exact place, so go in steps of the shortest hop
+    if (! nurPegel)
     {
         int i = 0; const int schritt = 64;
         while (i < n)
@@ -260,7 +261,7 @@ void Messwerk::verarbeite (const Stueck& st)
         }
     }
 
-    if (! gleicheAufloesung) fuerBild.rechne (x[0], x[1], n, [&] (Spektrum::Teil& t) { fuerBildFertig (fuerBild, t); });
+    if (! gleicheAufloesung && ! nurPegel) fuerBild.rechne (x[0], x[1], n, [&] (Spektrum::Teil& t) { fuerBildFertig (fuerBild, t); });
 
     // levels on the grid of 100 ms
     int i = 0;
@@ -301,7 +302,7 @@ void Messwerk::zelleFertig()
         if (strom.size() < 10 * 3600 * 10 && (laeuft || akt.sp[0] + akt.sp[1] > 0)) strom.push_back (akt);       // a stopped transport with silence is no measuring time
         const auto laut = [this] (size_t k) { if (strom.size() < k) return nichts; double q = 0; for (size_t j = strom.size() - k; j < strom.size(); ++j) { if (! strom[j].da) return nichts; q += strom[j].k; } return -0.691 + dbE (q / (double) k); };
         m = laut (4); s = laut (30); lautestes = std::max (lautestes, m);
-        tonhoehe();
+        if (! nurPegel) tonhoehe();
         double tp3 = 0; if (strom.size() >= 30) for (size_t j = strom.size() - 30; j < strom.size(); ++j) tp3 = std::max ({ tp3, (double) strom[j].tp[0], (double) strom[j].tp[1] });
         psr = tp3 > 0 && s > -70 ? dbA (tp3) - s : 0;
         for (int c = 0; c < 2; ++c) if (dbA (akt.tp[c]) > v.tpGrenze) { const double t = (double) zelleNr / 10; if (ereignisse.empty() || ereignisse.back().art != Fehler::spitze || t - ereignisse.back().t > 0.15) melde (Fehler::spitze, t, (float) dbA (akt.tp[c])); else ereignisse.back().wert = std::max (ereignisse.back().wert, (float) dbA (akt.tp[c])); }

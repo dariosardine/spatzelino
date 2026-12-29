@@ -243,7 +243,14 @@ bool MessProzessor::analysiere (const juce::File& f, Datei& d, bool mitOgg, std:
     d.w = werteAus (m.song, 0, m.song.size()); d.bild = klangbild (m.song, 0, m.song.size()); d.chroma = chroma (m.song, 0, m.song.size()); d.tempo = tempo (m.anschlaege, 0, 1e9); if (schlaege != nullptr) *schlaege = m.anschlaege;
     { std::array<double, spalten> l; const double g = juce::jmax (1e-9, m.summenGewicht); for (size_t i = 0; i < spalten; ++i) l[i] = 0.5 * (m.summe.ll[i] + m.summe.rr[i]) / g; d.inhalt = inhalt (m.song, m.wellen, l, d.rate); for (int i = 0; i < 32; ++i) if (m.bitsBenutzt >> i & 1u) { d.bitsBenutzt = 32 - i; break; } if (m.ueberVoll) d.bitsBenutzt = 32; }
     d.song = std::move (m.song); d.wellen = std::move (m.wellen); d.ereignisse = std::move (m.ereignisse); d.da = true;
-    if (mitOgg && (std::abs (d.rate - 44100) < 1 || std::abs (d.rate - 48000) < 1))
+    if (mitOgg) oggProbe (f, d);
+    return true;
+}
+void MessProzessor::oggProbe (const juce::File& f, Datei& d)
+{
+    std::unique_ptr<juce::AudioFormatReader> r (formate().createReaderFor (f)); if (r == nullptr) return; juce::AudioBuffer<float> b (2, 65536);
+    const auto fuettere = [] (Messwerk& w, const juce::AudioBuffer<float>& q, std::int64_t pos, int n) { Stueck s; for (int i = 0; i < n; i += Stueck::maxLaenge) { s.n = juce::jmin (Stueck::maxLaenge, n - i); s.pos = pos + i; s.laeuft = true; for (int c = 0; c < 2; ++c) std::copy_n (q.getReadPointer (c, i), s.n, s.x[c]); w.verarbeite (s); } };
+    if ((std::abs (d.rate - 44100) < 1 || std::abs (d.rate - 48000) < 1))
     {   // encode for real, decode again and measure the peaks: Spotify uses Ogg Vorbis with about these rates
         juce::OggVorbisAudioFormat ogg;
         for (int kb : { 96, 160, 320 })
@@ -251,16 +258,20 @@ bool MessProzessor::analysiere (const juce::File& f, Datei& d, bool mitOgg, std:
             auto tmp = juce::File::createTempFile (".ogg"); std::unique_ptr<juce::OutputStream> o (tmp.createOutputStream()); if (o == nullptr) break; const auto q = ogg.getQualityOptions(); int wahl = 0; for (int i = 0; i < q.size(); ++i) if (std::abs (q[i].getIntValue() - kb) < std::abs (q[wahl].getIntValue() - kb)) wahl = i;
             const auto opt = juce::AudioFormatWriterOptions().withSampleRate (d.rate).withNumChannels (2).withBitsPerSample (16).withQualityOptionIndex (wahl);
             if (auto w = ogg.createWriterFor (o, opt)) { w->writeFromAudioReader (*r, 0, -1); w.reset(); }
-            Messwerk n; n.vorbereiten (d.rate); if (std::unique_ptr<juce::AudioFormatReader> l (formate().createReaderFor (tmp)); l != nullptr) { for (juce::int64 p = 0; p < l->lengthInSamples; p += b.getNumSamples()) { const int z = (int) juce::jmin<juce::int64> (b.getNumSamples(), l->lengthInSamples - p); l->read (&b, 0, z, p, true, true); fuettere (n, b, p, z); } const auto w = werteAus (n.song, 0, n.song.size()); d.ogg.push_back ({ kb, w.spitze(), w.i }); }
+            Messwerk n; n.vorbereiten (d.rate); n.nurPegel = true; if (std::unique_ptr<juce::AudioFormatReader> l (formate().createReaderFor (tmp)); l != nullptr) { for (juce::int64 p = 0; p < l->lengthInSamples; p += b.getNumSamples()) { const int z = (int) juce::jmin<juce::int64> (b.getNumSamples(), l->lengthInSamples - p); l->read (&b, 0, z, p, true, true); fuettere (n, b, p, z); } const auto w = werteAus (n.song, 0, n.song.size()); d.ogg.push_back ({ kb, w.spitze(), w.i }); }
             tmp.deleteFile();
         }
     }
-    return true;
 }
 void MessProzessor::pruefeDatei (const juce::File& f)
 {
-    ++laedt; juce::WeakReference<MessProzessor> ich (this);
-    pool().addJob ([ich, f, this] { auto d = std::make_shared<Datei>(); const bool ok = analysiere (f, *d, true); juce::MessageManager::callAsync ([ich, d, ok, f] { if (auto* p = ich.get()) { --p->laedt; if (ok) p->datei = d; p->letzteMeldung = ok ? juce::String() : "Datei nicht lesbar: " + f.getFileName(); ++p->refStand; } }); juce::ignoreUnused (this); });
+    datei.reset(); ++refStand; ++laedt; juce::WeakReference<MessProzessor> ich (this);
+    pool().addJob ([ich, f]
+    {
+        const auto gib = [ich, f] (std::shared_ptr<Datei> d, bool ok, bool fertig) { juce::MessageManager::callAsync ([ich, d, ok, fertig, f] { auto* p = ich.get(); if (p == nullptr) return; if (fertig) --p->laedt; if (ok) p->datei = d; p->letzteMeldung = ok ? juce::String() : "Datei nicht lesbar: " + f.getFileName(); ++p->refStand; }); };
+        auto d = std::make_shared<Datei>(); const bool ok = analysiere (f, *d, false); gib (d, ok, ! ok); if (! ok) return;
+        auto e = std::make_shared<Datei> (*d); oggProbe (f, *e); gib (e, true, true);                 // the values are there at once, the Ogg test follows
+    });
 }
 void MessProzessor::ladeReferenz (const juce::File& f)
 {
