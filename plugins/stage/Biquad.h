@@ -2,6 +2,9 @@
 
 #include <juce_core/juce_core.h>
 #include <cmath>
+#if defined (__SSE2__) || defined (_M_X64)
+ #include <emmintrin.h>
+#endif
 
 // Allocation-free biquads in double precision (RBJ Audio EQ Cookbook), safe to design on the
 // audio thread. Peaking filters use the pre-warped bandwidth so that the shape is the same at
@@ -167,14 +170,30 @@ namespace Dsp
         const double rp = (double) writePos - delay;
         const double fl = std::floor (rp);
         const int i0 = (int) fl;
-        const double frac = (double) (rp - fl);
+        const double frac = rp - fl;
         if (frac == 0.0) return buf[i0 & mask];   // whole samples: exact copy
         const double pos = frac * (double) Tabelle::phases;
         const int pi = juce::jmin (Tabelle::phases - 1, (int) pos);
         const double pf = pos - (double) pi;
         const double* h0 = T.h[pi];
         const double* h1 = T.h[pi + 1];
-        const int first = i0 - (Tabelle::half - 1);
+        const int first = (i0 - (Tabelle::half - 1)) & mask;
+       #if defined (__SSE2__) || defined (_M_X64)
+        if (first + Tabelle::taps <= mask + 1)    // the usual case: the piece does not wrap around
+        {
+            const double* x = buf + first;
+            const __m128d vf = _mm_set1_pd (pf);
+            __m128d a = _mm_setzero_pd(), b = _mm_setzero_pd();
+            for (int m = 0; m < Tabelle::taps; m += 4)
+            {
+                const __m128d p0 = _mm_loadu_pd (h0 + m), p1 = _mm_loadu_pd (h0 + m + 2);
+                a = _mm_add_pd (a, _mm_mul_pd (_mm_add_pd (p0, _mm_mul_pd (_mm_sub_pd (_mm_loadu_pd (h1 + m), p0), vf)), _mm_loadu_pd (x + m)));
+                b = _mm_add_pd (b, _mm_mul_pd (_mm_add_pd (p1, _mm_mul_pd (_mm_sub_pd (_mm_loadu_pd (h1 + m + 2), p1), vf)), _mm_loadu_pd (x + m + 2)));
+            }
+            a = _mm_add_pd (a, b);
+            return _mm_cvtsd_f64 (_mm_add_sd (a, _mm_unpackhi_pd (a, a)));
+        }
+       #endif
         double acc = 0.0;
         for (int m = 0; m < Tabelle::taps; ++m)
             acc += (h0[m] + (h1[m] - h0[m]) * pf) * buf[(first + m) & mask];

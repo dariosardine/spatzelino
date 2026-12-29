@@ -539,6 +539,7 @@ int stageTests (int argc, char** argv)
     }
     const bool onlyNew = arg1 == "--new";
 
+    if (arg1 == "--cpu") { cpuMeasure(); return 0; }
     if (arg1 == "--umbau") { umbauTests(); std::printf ("\n%d von %d Tests bestanden, %d Fehler\n", checks - failures, checks, failures); return failures == 0 ? 0 : 1; }
     umbauTests();
     instrumentDbTests();

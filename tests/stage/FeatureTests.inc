@@ -881,8 +881,9 @@ static void cpuMeasure()
             if (room) setP (feeder, "sendA", 0.0f);     // the reverb really gets signal (a silent one sleeps)
             p.prepareToPlay (sr, bs); feeder.prepareToPlay (sr, bs);
             if (room) for (int k = 0; k < 40 && p.getRt60Mid() <= 0.0f; ++k) pump (50);
-            pump (100);
             juce::AudioBuffer<float> b (2, bs), fb (2, bs); juce::MidiBuffer midi; juce::Random rng (1);
+            pump (100);
+            if (room) for (int k = 0; k < 200 && ! p.irActive_(); ++k) { pump (50); b.clear(); p.processBlock (b, midi); }   // the response is there
             const int blocks = (int) (sr * 3.0 / bs);
             double t = 0;
             for (int k = 0; k < blocks; ++k)
