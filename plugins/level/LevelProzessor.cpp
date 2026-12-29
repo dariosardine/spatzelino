@@ -89,7 +89,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout LevelProzessor::parameter()
     f ("musikGrenze", "Musik-Bezug Grenze",   0, 6, 0.1f,    3,   " dB",   1, false);
     f ("bass",     U8 ("Bass-Ausgleich Stärke").toRawUTF8(), 0, 100, 1, 0, " %", 0, false);
     f ("bassHz",   "Bass-Ausgleich Frequenz", 80, 400, 1,    200, " Hz",   0, false);
-    l.add (std::make_unique<A> (juce::ParameterID ("autoModus", 1), "Ride-Automation", juce::StringArray { "Aus", "Schreiben", "Lesen" }, 0));
+    l.add (std::make_unique<A> (juce::ParameterID ("autoModus", 1), "Ride-Automation", juce::StringArray { "Aus", "Schreiben", "Lesen" }, 0, juce::AudioParameterChoiceAttributes().withAutomatable (false)));
     f ("autoRide", "Ride (Automation)",       -24, 24, 0.01f, 0,  " dB",   2, true);
     return l;
 }
