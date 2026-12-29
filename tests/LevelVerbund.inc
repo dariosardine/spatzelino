@@ -29,6 +29,23 @@ static void vorlagen()
         LevelProzessor r; juce::String t; const bool g = r.lerneReferenz (f, t); pruefe (g && std::abs (r.wert ("ziel") - lerne (q, gesangTest, 28).gemessen) < 1.2 && r.wert ("spanne") > 6, "Von Referenz gelernt: " + t); f.deleteFile(); }
 }
 
+static void preGain()
+{
+    LevelProzessor p; setze (p, "ride", 1); setze (p, "pregain", 1); setze (p, "spitzenAn", 0); setze (p, "ziel", -8);
+    lerne (p, gesangTest, 28); p.wendeAn(); const double g = p.preGain(); const auto mit = [g] (double t, int c) { return inFaktor (g) * gesangTest (t, c); };
+    pruefe (std::abs (g) > 7 && juce::exactlyEqual (p.wert ("gain"), 0.0), "Pre-Gain-Modus: Wert zum Eintragen " + juce::String (g, 2) + " dB");
+    const auto x = spieleAb<double> (p, mit, 28); pruefe (p.passtNichtBei.load() < 0 && p.lage.load() == LevelProzessor::kurveWirkt, "Pre-Gain-Modus: Kurve passt nach dem Eintragen");
+    p.lerneNeu(); spieleAb<double> (p, mit, 28); p.beendeLernen();
+    pruefe (gleich (x, spieleAb<double> (p, mit, 28)) && p.passtNichtBei.load() < 0, "Pre-Gain-Modus: alte Kurve gilt weiter, bis neu Gelerntes angewendet ist");
+    { juce::MemoryBlock m; p.getStateInformation (m); LevelProzessor q; q.setStateInformation (m.getData(), (int) m.getSize()); pruefe (gleich (x, spieleAb<double> (q, mit, 28)) && q.passtNichtBei.load() < 0, "Pre-Gain-Modus: ebenso nach dem Laden"); }
+    p.wendeAn(); spieleAb<double> (p, mit, 28); pruefe (p.passtNichtBei.load() < 0 && std::abs (p.preGain()) < 0.02, "Pre-Gain-Modus: nach Neulernen nichts mehr einzutragen, " + juce::String (p.preGain(), 2));
+    {   LevelProzessor r; lerne (r, gesangTest, 28); r.wendeAn(); const auto vor = spieleAb<double> (r, gesangTest, 28); r.lerneNeu(); juce::MemoryBlock m; r.getStateInformation (m); r.beendeLernen();
+        pruefe (r.hatGelernt() && ! r.neuesNichtAngewendet() && gleich (vor, spieleAb<double> (r, gesangTest, 28)), "Lernen abgebrochen: alles wie vorher");
+        LevelProzessor s; s.setStateInformation (m.getData(), (int) m.getSize()); pruefe (s.hatGelernt() && ! s.neuesNichtAngewendet() && gleich (vor, spieleAb<double> (s, gesangTest, 28)), "Mitten im Lernen gespeichert: nach dem Laden gilt das Angewendete"); }
+    LevelProzessor q; setze (q, "pregain", 1); setze (q, "spitzenAn", 0); setze (q, "ziel", -8); lerne (q, gesangTest, 28); q.wendeAn(); const double soll = q.ergebnis().gemessen;
+    Abspieler a; q.setPlayHead (&a); q.lerneNeu (true); spiele<double> (q, a, 48000, 5, mit, 512, nullptr, 9); q.beendeLernen(); pruefe (std::abs (q.ergebnis().gemessen - soll) < 0.05, "Pre-Gain-Modus: Abschnitt neu gelernt passt zum Rest, " + juce::String (q.ergebnis().gemessen - soll, 3));
+}
+
 static void verbund()
 {
     LevelProzessor a, b, c; name (a, "OH L", 11); name (b, "OH R", 12); name (c, "Drum Bus", 13); c.ladeVorlage ("drumbus", "");

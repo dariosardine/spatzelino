@@ -166,6 +166,7 @@ private:
     double sollFaktor (bool umgangen) const noexcept;
 
     void parameterChanged (const juce::String&, float) override { kurveAlt.store (true); }
+    void holeAngewendete();                      // nothing newer there: the applied points are the learned ones again
     void rechneKurve();                          // any thread but the audio thread (offline rendering may)
     void setzeFahrt (std::shared_ptr<const Pegel::Fahrt>);
     template <typename T> void spieleKurve (juce::AudioBuffer<T>&, int kanaele, const Pegel::Fahrt*, double fest, std::int64_t pos, bool mitRide, bool mitPausen, bool mitHand);
@@ -179,10 +180,11 @@ private:
     bool lies (const juce::XmlElement&, Pegel::Lerner&, Pegel::Lerner::Filter&) const;
 
     struct Vorlage { juce::String instrument, genre, name; Vorlagen::Werte werte; bool operator== (const Vorlage&) const = default; };
+    std::atomic<double> versatz { 0 };           // dB, pre-gain entered in Cubase after the applied points were learned and already learned anew
     struct Stand
     {
-        std::vector<float> w; double pre; std::shared_ptr<Gelernt> g; std::shared_ptr<const Bearbeitung> b; Vorlage v {};
-        bool operator== (const Stand& o) const { return w == o.w && v == o.v && juce::exactlyEqual (pre, o.pre) && g == o.g && b == o.b; }
+        std::vector<float> w; double pre; double versatz {}; std::shared_ptr<Gelernt> g; std::shared_ptr<const Bearbeitung> b; Vorlage v {};
+        bool operator== (const Stand& o) const { return w == o.w && v == o.v && juce::exactlyEqual (pre, o.pre) && juce::exactlyEqual (versatz, o.versatz) && g == o.g && b == o.b; }
     };
     Stand jetzt() const;
     void stelleHer (const Stand&);

@@ -158,7 +158,7 @@ template <typename T> void LevelProzessor::vergleiche (const juce::AudioBuffer<T
 {
     // Is this still the recording the curve was made for? Compared are the peaks of 50 ms.
     const int n = b.getNumSamples();
-    const double pre = preEingerechnet.load (std::memory_order_relaxed);
+    const double pre = preEingerechnet.load (std::memory_order_relaxed) + versatz.load (std::memory_order_relaxed);
     int i = 0;
     while (i < n)
     {
@@ -602,17 +602,31 @@ void LevelProzessor::lerneNeu (bool nurAbschnitt)
     if (nurAbschnitt && hatGelernt())                // the filters stay: old and new points must fit together
     {
         warAmSpielen = false; stillSeit = 0;
+        if (std::abs (preEingerechnet) > 0.0001)     // the new points contain the pre-gain of Cubase, the old ones not yet
+        {
+            lerner.stoppe(); lerner.skaliere (Pegel::inFaktor (preEingerechnet)); versatz = versatz + preEingerechnet; preEingerechnet = 0;
+        }
         lerner.starte (gelerntMit, juce::jmax (1, getMainBusNumInputChannels()), (double) letztePosition.load(), true);
         ++datenStand;
         return;
     }
     gelerntMit.lowCut = wert ("lowcutAn") > 0.5; gelerntMit.lowCutHz = wert ("lowcut"); gelerntMit.sLaute = wert ("slaute") / 100;
     warAmSpielen = false; stillSeit = 0;
+    versatz = versatz + preEingerechnet;             // the curve in use still belongs to the signal without it
     preEingerechnet = 0;                             // what is entered in Cubase now arrives in the signal
     lerner.starte (gelerntMit, juce::jmax (1, getMainBusNumInputChannels()), (double) letztePosition.load());
     ++datenStand;
 }
-void LevelProzessor::beendeLernen() { lerner.stoppe(); ++datenStand; if (platz >= 0) kopf().plaetze[platz].werte[levelGemessen].store (ergebnis().gemessen); }
+void LevelProzessor::holeAngewendete()
+{
+    if (inBenutzung == nullptr || lerner.laeuft()) return;
+    const auto& q = inBenutzung->eigene != nullptr ? *inBenutzung->eigene : *inBenutzung->punkte;
+    lerner.leere(); lerner.setzeAufnahme (q.aufnahme());
+    const auto v = Pegel::packe (q); Pegel::entpacke (lerner, v.data(), v.size());
+    gelerntMit = inBenutzung->filter; preEingerechnet = preEingerechnet + versatz; versatz = 0;
+    inBenutzung->stand = ++datenStand;
+}
+void LevelProzessor::beendeLernen() { lerner.stoppe(); ++datenStand; if (lerner.ende() == 0) holeAngewendete(); if (platz >= 0) kopf().plaetze[platz].werte[levelGemessen].store (ergebnis().gemessen); }
 
 bool LevelProzessor::filterGeaendert() const
 {
@@ -669,7 +683,7 @@ bool LevelProzessor::wendeAn()
     {
         auto g = macheGelernt (lerner, nullptr);
         const juce::ScopedLock sl (rechenSperre);
-        inBenutzung = std::move (g);
+        inBenutzung = std::move (g); versatz = 0;
     }
     if (inBenutzung != nullptr) inBenutzung->gain = wert ("pregain") > 0.5 ? preEingerechnet.load() : e.gain;
     rechneKurve();
@@ -705,7 +719,7 @@ void LevelProzessor::wendeAnInGruppe (double gain, const Pegel::Lerner& gemeinsa
     else setze (werte, "gain", (float) (gain - preEingerechnet));
     auto g = macheGelernt (gemeinsam, &lerner);
     g->gain = gain;
-    { const juce::ScopedLock sl (rechenSperre); inBenutzung = std::move (g); if (&fuehrt != this) edits = fuehrt.edits; }
+    { const juce::ScopedLock sl (rechenSperre); inBenutzung = std::move (g); versatz = 0; if (&fuehrt != this) edits = fuehrt.edits; }
     rechneKurve();
     merkeStand();
 }
@@ -831,7 +845,7 @@ bool LevelProzessor::lerneReferenz (const juce::File& f, juce::String& meldung)
 
 LevelProzessor::Stand LevelProzessor::jetzt() const
 {
-    Stand s; s.pre = preEingerechnet; s.g = inBenutzung; s.b = edits; s.v = vorlage;
+    Stand s; s.pre = preEingerechnet; s.versatz = versatz; s.g = inBenutzung; s.b = edits; s.v = vorlage;
     for (auto* p : getParameters()) if (p != bypass) s.w.push_back (p == werte.getParameter ("autoRide") ? p->getDefaultValue() : p->getValue());     // the written automation is no step of the user
     return s;
 }
@@ -840,7 +854,7 @@ void LevelProzessor::stelleHer (const Stand& s)
     size_t i = 0;
     for (auto* p : getParameters())
         if (p != bypass) { const float v = s.w[i++]; if (p != werte.getParameter ("autoRide") && ! juce::exactlyEqual (v, p->getValue())) { p->beginChangeGesture(); p->setValueNotifyingHost (v); p->endChangeGesture(); } }
-    preEingerechnet = s.pre; vorlage = s.v;
+    preEingerechnet = s.pre; versatz = s.versatz; vorlage = s.v;
     { const juce::ScopedLock sl (rechenSperre); inBenutzung = s.g; edits = s.b != nullptr ? s.b : std::make_shared<const Bearbeitung>(); }
     rechneKurve();
 }
@@ -957,7 +971,7 @@ void LevelProzessor::getStateInformation (juce::MemoryBlock& m)
     x.setAttribute ("format", 2);
     x.setAttribute ("klangversion", klangversion);
     x.setAttribute ("projektId", projektId); x.setAttribute ("instanzId", instanzId);
-    x.setAttribute ("preGain", preEingerechnet.load()); x.setAttribute ("gesperrt", sperre.load());
+    x.setAttribute ("preGain", preEingerechnet.load()); x.setAttribute ("versatz", versatz.load()); x.setAttribute ("gesperrt", sperre.load());
     // plain values, readable and independent of the range of a control
     const auto schreibeWerte = [this] (juce::XmlElement& w, const Stand* st)
     {
@@ -1007,7 +1021,7 @@ void LevelProzessor::setStateInformation (const void* daten, int n)
     projektId = x->getStringAttribute ("projektId", projektId).substring (0, 39);
     instanzId = x->getStringAttribute ("instanzId", instanzId).substring (0, 39);
     const auto gutPre = [] (double p) { return std::isfinite (p) ? juce::jlimit (-200.0, 200.0, p) : 0.0; };
-    preEingerechnet = gutPre (x->getDoubleAttribute ("preGain"));
+    preEingerechnet = gutPre (x->getDoubleAttribute ("preGain")); versatz = gutPre (x->getDoubleAttribute ("versatz"));
     sperre = x->getBoolAttribute ("gesperrt");
     const auto lesen = [] (const juce::XmlElement& w, juce::RangedAudioParameter& r)
     {
@@ -1058,6 +1072,7 @@ void LevelProzessor::setStateInformation (const void* daten, int n)
         inBenutzung = g;
         edits = std::make_shared<Bearbeitung> (liesBearbeitung (x->getChildByName ("Bearbeitung")));
     }
+    if (lerner.ende() == 0) holeAngewendete();         // saved in the middle of learning
     if (auto* e = x->getChildByName ("AndererPlatz"))
         if (auto* w = e->getChildByName ("Werte"))
         {

@@ -50,6 +50,16 @@ void Lerner::leere()
     summe[0].store (0); summe[1].store (0);
 }
 
+void Lerner::skaliere (double g)
+{
+    const float a = (float) g, q = (float) (g * g);
+    for (int i = 0, n = ende(); i < n; ++i)
+        if (auto* p = const_cast<Punkt*> (punkt (i)); p != nullptr && p->gueltig.load() != 0)
+        {
+            for (auto* x : { &p->quadrat[0], &p->quadrat[1], &p->k, &p->hoch, &p->tief }) x->store (x->load() * q);
+            for (auto* x : { &p->betrag[0], &p->betrag[1], &p->spitze }) x->store (x->load() * a);
+        }
+}
 Punkt* Lerner::erzwinge (int i)
 {
     if (i < 0 || i >= proStueck * maxStuecke) return nullptr;

@@ -70,6 +70,7 @@ namespace Pegel
             return s != nullptr ? s + i % proStueck : nullptr;
         }
         int ende() const noexcept { return letzter.load(); }     // index after the last point
+        void skaliere (double g);                                // other thread, not while learning: as if the recording had been louder
         void setzeEnde (int e) noexcept { letzter.store (e); }
         Punkt* erzwinge (int i);                                 // other thread: creates the memory
         Aufnahme aufnahme() const noexcept;
