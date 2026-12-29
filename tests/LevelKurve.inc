@@ -85,6 +85,12 @@ static void kurve()
     { LevelProzessor q; q.setStateInformation (m.getData(), (int) m.getSize()); pruefe (gleich (x1, spieleAb<float> (q, gesangTest, L)), "Nach dem Laden Bit fuer Bit derselbe Klang"); pruefe (! q.neuesNichtAngewendet(), "Nach dem Laden gilt das Gelernte als angewendet");
       std::cout << "          (Projektdaten: " << m.getSize() / 1024 << " KB fuer 28 s)" << std::endl; }
 
+    for (double r : { 44100.0, 88200.0, 96000.0, 192000.0 })      // the same result at every sample rate
+    {
+        LevelProzessor q; lerne (q, gesangTest, L, r, 480); q.wendeAn(); LevelProzessor o; lerne (o, gesangTest, L, 48000, 512); o.wendeAn(); const auto y = spieleAb<float> (q, gesangTest, L, 333, r), y0 = spieleAb<float> (o, gesangTest, L, 512, 48000); double d = 0;
+        for (double t = 1; t < L - 1; t += 0.5) { const double a1 = y.getRMSLevel (0, (int) (t * r), (int) (0.4 * r)), a0 = y0.getRMSLevel (0, (int) (t * 48000), (int) (0.4 * 48000)); if (a0 > 0.003) d = std::max (d, std::abs (inDb (a1 / a0))); }
+        pruefe (std::abs (q.wert ("gain") - o.wert ("gain")) < 0.1 && d < 0.35, juce::String (r / 1000, 1) + " kHz: gleiches Ergebnis wie bei 48 kHz, groesster Unterschied " + juce::String (d, 2) + " dB");
+    }
     // new learning does not change the sound before "Anwenden"
     p.lerneNeu(); spieleAb<float> (p, [] (double t, int c) { return 0.5 * gesangTest (t, c); }, L); p.beendeLernen();
     pruefe (p.neuesNichtAngewendet() && gleich (x1, spieleAb<float> (p, gesangTest, L)), "Neu gelernt, nicht angewendet: Klang bleibt");

@@ -67,12 +67,15 @@ public:
     };
     std::vector<std::shared_ptr<Referenz>> referenzen;
     void ladeReferenz (const juce::File&);       // in the background
+    void ladeOrdner (const juce::File&);         // many songs become one target range
+    void ladeSammlung();                         // built in: average of the music collection
+    void gibZielWeiter();                        // target range as a file for the other plugins
     void entferneReferenz (int); int gewaehlteReferenz = 0;
     void hoereReferenz (bool an);
     std::atomic<int> refModus { 0 };             // 0 goes on, 1 always from the mark, 2 along with the song
     std::atomic<double> refSekunde { 0 }, springeZu { -1 };
     Mess::Klangbild zielbereich() const;         // all active references together
-    std::atomic<int> laedt { 0 }; juce::String letzteMeldung; int refStand = 0;
+    std::atomic<int> laedt { 0 }, fortschritt { 0 }; juce::String letzteMeldung; int refStand = 0;
 
     // a file checked from start to end, faster than real time
     struct Datei { bool da = false; juce::String name, format; Mess::Werte w; std::vector<Mess::Zelle> song; std::vector<Mess::Welle> wellen; std::vector<Mess::Ereignis> ereignisse; double rate = 0, sekunden = 0, stillAnfang = 0, stillEnde = 0, gleich = 0; int bits = 0, kanaele = 0; Mess::Klangbild bild; std::array<double, 12> chroma {}; Mess::Tempo tempo; struct Ogg { int kbit; double spitze, lufs; }; std::vector<Ogg> ogg; };
@@ -112,7 +115,7 @@ private:
     void timerCallback() override;
     template <typename T> void verarbeite (juce::AudioBuffer<T>&, bool umgangen);
     template <typename T> void hoerbar (juce::AudioBuffer<T>&, std::int64_t pos);
-    void loeseVorher();
+    void loeseVorher(); int zielStand = -1;
 
     HostDaten hostDaten;
     const std::uint64_t besitzer = Verzeichnis::neueId();

@@ -1,5 +1,7 @@
+#include <random>
 #include "MessProzessor.h"
 #include "MessFenster.h"
+#include "Sammlung.h"
 #define U8(x) juce::String::fromUTF8 (x)
 using namespace Mess;
 
@@ -195,6 +197,7 @@ void MessProzessor::timerCallback()
         const std::lock_guard sl (kern.schloss); const auto w = werteAus (kern.strom, kern.strom.size() > 600 ? kern.strom.size() - 600 : 0, kern.strom.size());
         p.werte[Verzeichnis::messKurz].store (kern.s); p.werte[Verzeichnis::messGesamt].store (w.i); p.werte[Verzeichnis::messSpitze].store (w.spitze()); p.werte[Verzeichnis::messKorrelation].store (kern.korr);
     }
+    if (refStand != zielStand) { zielStand = refStand; if (! referenzen.empty() && fenster.load() > 0) gibZielWeiter(); }
     if (fenster.load() == 0 && hoeren.load() != normal && hoeren.load() != testton) hoeren = normal;  // nobody sees that something is switched on
     if (audioDrin.load() == 0 && gehalten.size() > 1) { auto* j = refFuerAudio.load(); std::erase_if (gehalten, [j] (auto& q) { return q.get() != j; }); }
 }
@@ -281,11 +284,34 @@ void MessProzessor::hoereReferenz (bool an)
 {
     if (! an) { if (hoeren.load() == referenz) hoeren = normal; return; }
     if (gewaehlteReferenz < 0 || gewaehlteReferenz >= (int) referenzen.size()) return;
-    auto r = referenzen[(size_t) gewaehlteReferenz]; if (r->ton == nullptr || std::abs (r->tonRate - rate) > 0.5) { if (juce::File (r->pfad).existsAsFile()) ladeReferenz (juce::File (r->pfad)); else { r->fehlt = true; letzteMeldung = U8 ("Die Datei der Referenz ist nicht mehr da. Die Messwerte bleiben."); } return; }
+    auto r = referenzen[(size_t) gewaehlteReferenz]; if (r->ton == nullptr || std::abs (r->tonRate - rate) > 0.5) { if (r->pfad.isEmpty()) letzteMeldung = U8 ("Das ist ein Schnitt aus vielen Songs, den kann man nicht anhören."); else if (juce::File (r->pfad).existsAsFile()) ladeReferenz (juce::File (r->pfad)); else { r->fehlt = true; letzteMeldung = U8 ("Die Datei der Referenz ist nicht mehr da. Die Messwerte bleiben."); } return; }
     double ich = -200; { const std::lock_guard sl (kern.schloss); ich = werteAus (kern.song, 0, kern.song.size()).i; if (ich <= -70) ich = werteAus (kern.strom, 0, kern.strom.size()).i; }
     double g = ich > -70 && r->werte.i > -70 ? ich - r->werte.i : 0; g = juce::jmin (g, -0.1 - r->werte.spitze()); hoerGain = std::pow (10.0, g / 20); gehalten.push_back (r); refFuerAudio.store (r.get()); hoeren = referenz;
 }
-Klangbild MessProzessor::zielbereich() const { std::vector<Klangbild> l; for (auto& r : referenzen) if (r->aktiv) l.push_back (r->bild); return mische (l); }
+void MessProzessor::ladeOrdner (const juce::File& o)
+{
+    ++laedt; fortschritt = 0; juce::WeakReference<MessProzessor> ich (this);
+    pool().addJob ([ich, o, this]
+    {
+        auto l = o.findChildFiles (juce::File::findFiles, true, "*.wav;*.flac;*.aif;*.aiff;*.mp3;*.ogg;*.m4a"); std::shuffle (l.begin(), l.end(), std::mt19937 (1)); std::vector<Klangbild> k; Werte w; double n = 0, i = 0, tp = -200, plr = 0, lra = 0, br = 0;
+        for (auto& f : l) { if (k.size() >= 60 || juce::Thread::getCurrentThread()->threadShouldExit()) break; Datei d; if (! analysiere (f, d, false) || ! d.bild.da) continue; k.push_back (d.bild); ++n; i += d.w.i; plr += d.w.plr; lra += d.w.lra; br += d.w.breite; tp = juce::jmax (tp, d.w.spitze()); fortschritt = (int) k.size(); }
+        auto r = std::make_shared<Referenz>(); const bool ok = n > 0; if (ok) { r->name = o.getFileName() + " (" + juce::String ((int) n) + " Songs)"; r->bild = mische (k); w.i = i / n; w.plr = plr / n; w.lra = lra / n; w.breite = br / n; w.tp[0] = w.tp[1] = tp; r->werte = w; }
+        juce::MessageManager::callAsync ([ich, r, ok] { auto* p = ich.get(); if (p == nullptr) return; --p->laedt; p->fortschritt = 0; ++p->refStand; p->letzteMeldung = ok ? juce::String() : "Keine Songs in diesem Ordner gefunden"; if (ok) p->referenzen.push_back (r); });
+    });
+}
+void MessProzessor::ladeSammlung()
+{
+    auto r = std::make_shared<Referenz>(); r->name = "Deine Musiksammlung (" + juce::String (Sammlung::songs) + " Songs)"; for (auto& q : referenzen) if (q->name == r->name) return;
+    r->bild.da = true; r->bild.lufs = Sammlung::lufs; for (size_t i = 0; i < baender; ++i) { r->bild.mittel[i] = Sammlung::mittel[i]; r->bild.tief[i] = Sammlung::tief[i]; r->bild.hoch[i] = Sammlung::hoch[i]; r->bild.breite[i] = Sammlung::breite[i]; }
+    r->werte.i = Sammlung::lufs; r->werte.lra = Sammlung::lra; r->werte.plr = Sammlung::plr; r->werte.breite = Sammlung::weite; referenzen.push_back (r); ++refStand;
+}
+void MessProzessor::gibZielWeiter()
+{   // for the other Spatzelino plugins (EQ, dynamics, master): the target range as a small file. It informs and never changes sound.
+    const auto z = zielbereich(); const auto f = Spurdaten::ordner().getParentDirectory().getChildFile ("Zielbereich.xml"); if (! z.da) return; juce::XmlElement x ("Zielbereich"); x.setAttribute ("fassung", 1); x.setAttribute ("projektId", projektId); x.setAttribute ("lufs", z.lufs);
+    for (int i = 0; i < baender; ++i) { const auto k = (size_t) i; if (z.mittel[k] < -100) continue; auto* c = x.createNewChildElement ("Band"); c->setAttribute ("hz", juce::String (bandHz (i), 2)); c->setAttribute ("mittel", juce::String (z.mittel[k], 2)); c->setAttribute ("tief", juce::String (z.tief[k], 2)); c->setAttribute ("hoch", juce::String (z.hoch[k], 2)); c->setAttribute ("breite", juce::String (z.breite[k], 3)); } f.getParentDirectory().createDirectory(); x.writeTo (f);
+}
+Klangbild MessProzessor::zielbereich() const { if (referenzen.size() > 0) { const Referenz* eine = nullptr; int n = 0; for (auto& r : referenzen) if (r->aktiv) { eine = r.get(); ++n; } if (n == 1 && eine->pfad.isEmpty()) return eine->bild; }       // a range that already covers many songs stays as it is
+    std::vector<Klangbild> l; for (auto& r : referenzen) if (r->aktiv) l.push_back (r->bild); return mische (l); }
 
 void MessProzessor::merkeStand (const juce::String& n)
 {
@@ -309,8 +335,9 @@ void schreibeBild (juce::XmlElement& x, const Klangbild& b) { x.setAttribute ("l
 Klangbild liesBild (const juce::XmlElement& x) { Klangbild b; b.lufs = x.getDoubleAttribute ("lufs"); b.da = x.getBoolAttribute ("da") && hol (x.getStringAttribute ("mittel"), b.mittel) && hol (x.getStringAttribute ("tief"), b.tief) && hol (x.getStringAttribute ("hoch"), b.hoch) && hol (x.getStringAttribute ("breite"), b.breite); for (auto* a : { &b.mittel, &b.tief, &b.hoch, &b.breite }) for (auto& q : *a) if (! std::isfinite (q)) q = -200; return b; }
 struct Feld { const char* n; double Werte::*p; };
 const Feld felder[] = { { "sek", &Werte::sekunden }, { "aktiv", &Werte::aktiv }, { "i", &Werte::i }, { "lra", &Werte::lra }, { "m", &Werte::mMax }, { "s", &Werte::sMax }, { "plr", &Werte::plr }, { "dr", &Werte::dr }, { "crest", &Werte::crest }, { "psr", &Werte::psrMin }, { "korr", &Werte::korrelation }, { "bal", &Werte::balance }, { "mono", &Werte::monoVerlust }, { "breite", &Werte::breite }, { "rmsLaut", &Werte::rmsLaut } };
-void schreibeWerte (juce::XmlElement& x, const Werte& w) { for (auto& f : felder) x.setAttribute (f.n, w.*f.p); x.setAttribute ("tp0", w.tp[0]); x.setAttribute ("tp1", w.tp[1]); }
-Werte liesWerte (const juce::XmlElement& x) { Werte w; const auto g = [&x] (const char* n, double s) { const double v = x.getDoubleAttribute (n, s); return std::isfinite (v) ? juce::jlimit (-1e6, 1e6, v) : s; }; for (auto& f : felder) w.*f.p = g (f.n, w.*f.p); w.tp[0] = g ("tp0", -200); w.tp[1] = g ("tp1", -200); return w; }
+void schreibeWerte (juce::XmlElement& x, const Werte& w) { for (auto& f : felder) x.setAttribute (juce::String ("w_") + f.n, w.*f.p); x.setAttribute ("w_tp0", w.tp[0]); x.setAttribute ("w_tp1", w.tp[1]); }
+Werte liesWerte (const juce::XmlElement& x) { Werte w; const auto g = [&x] (const char* n, double s) { const double v = x.getDoubleAttribute (juce::String ("w_") + n, s);       // own names: "breite" and "aktiv" also exist outside the values
+    return std::isfinite (v) ? juce::jlimit (-1e6, 1e6, v) : s; }; for (auto& f : felder) w.*f.p = g (f.n, w.*f.p); w.tp[0] = g ("tp0", -200); w.tp[1] = g ("tp1", -200); return w; }
 }
 void MessProzessor::getStateInformation (juce::MemoryBlock& m)
 {

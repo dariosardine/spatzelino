@@ -29,10 +29,11 @@ void hzAchse (G& g, R r, double von, double bis)
 }
 using namespace Zeichne;
 
+static juce::String gross_ (const juce::String&);
 void Anzeige::paint (juce::Graphics& g)
 {
     card (g, getLocalBounds().toFloat().reduced (0.5f)); int rechts = 0; for (auto& k : knoepfe) if (k->isVisible()) rechts += k->getWidth() + 5;
-    text (g, titel.toUpperCase().replace (U8 ("ä"), U8 ("Ä")).replace (U8 ("ö"), U8 ("Ö")).replace (U8 ("ü"), U8 ("Ü")), R (13, 9, (float) juce::jmax (40, getWidth() - rechts - 26), 18), 11.5f, C::muted, 1);
+    text (g, gross_ (titel), R (13, 9, (float) juce::jmax (40, getWidth() - rechts - 26), 18), 11.5f, C::muted, 1);
     const auto r = innen(); if (r.getWidth() > 30 && r.getHeight() > 20) { juce::Graphics::ScopedSaveState st (g); g.reduceClipRegion (getLocalBounds().reduced (2)); male (g, r); }
 }
 juce::TextButton& Anzeige::knopf (const juce::String& t, const char* h, std::function<void()> f)
@@ -47,12 +48,15 @@ juce::TextButton& Anzeige::schalter (const char* i, const juce::String& t, const
 juce::TextButton& Anzeige::wahl (const char* i, juce::StringArray n, const char* h, int sonst)
 {
     auto& k = knopf (n[juce::jlimit (0, n.size() - 1, (int) z (i, sonst))], h, [] {});
-    k.onClick = [this, i, n, &k, sonst] { juce::PopupMenu m; for (int j = 0; j < n.size(); ++j) m.addItem (j + 1, n[j], true, j == (int) z (i, sonst)); juce::Component::SafePointer<Anzeige> ich (this); m.setLookAndFeel (&shared()); m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (k), [ich, i, n, &k] (int w) { if (ich == nullptr || w == 0) return; ich->p.setze (i, w - 1); k.setButtonText (n[w - 1]); ich->legeKnoepfe(); ich->repaint(); }); };
+    k.onClick = [this, i, n, &k, sonst] { juce::PopupMenu m; for (int j = 0; j < n.size(); ++j) m.addItem (j + 1, n[j], true, j == (int) z (i, sonst)); juce::Component::SafePointer<Anzeige> ich (this); m.setLookAndFeel (&shared()); m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (k), [ich, i, n, &k] (int w) { if (ich == nullptr || w == 0) return; ich->p.setze (i, w - 1); k.setButtonText (n[w - 1]); ich->resized(); ich->repaint(); }); };
     return k;
 }
+static juce::String gross_ (const juce::String& t) { return t.toUpperCase().replace (U8 ("ä"), U8 ("Ä")).replace (U8 ("ö"), U8 ("Ö")).replace (U8 ("ü"), U8 ("Ü")); }
+int Anzeige::titelBreite() const { return (int) juce::GlyphArrangement::getStringWidth (font (11.5f, 1), gross_ (titel)); }
 void Anzeige::legeKnoepfe()
 {
-    int x = getWidth() - 9; for (auto it = knoepfe.rbegin(); it != knoepfe.rend(); ++it) { auto& k = **it; const int w = juce::jmax (30, (int) juce::GlyphArrangement::getStringWidth (font (11.0f, 1), k.getButtonText()) + 16); x -= w; k.setBounds (x, 7, w, 21); k.setVisible ((float) x > 20 + juce::GlyphArrangement::getStringWidth (font (11.5f, 1), titel.toUpperCase()) || it == knoepfe.rbegin()); x -= 5; }
+    int x = getWidth() - 9; const int links = 20 + titelBreite() + platzImTitel;
+    for (auto it = knoepfe.rbegin(); it != knoepfe.rend(); ++it) { auto& k = **it; if (k.getProperties().contains ("weg")) { k.setVisible (false); continue; } const int w = juce::jmax (30, (int) juce::GlyphArrangement::getStringWidth (font (11.0f, 1), k.getButtonText()) + 16); x -= w; k.setBounds (x, 7, w, 21); k.setVisible (x > links || it == knoepfe.rbegin()); x -= 5; }
 }
 
 namespace
@@ -81,7 +85,7 @@ struct Pegel_ : Anzeige
 {
     Pegel_ (MessProzessor& pr, Blick& bl) : Anzeige (pr, bl, "Pegel", "Hell: Spitze. Kräftig: RMS über 300 ms. Strich: gehaltene Spitze.\nK-20, K-14 und K-12: Skalen nach Bob Katz, 0 liegt bei −20, −14 oder −12 dBFS.\nPPM: träge Spitzenanzeige wie im Rundfunk. VU: Nadel wie am Mischpult.\nKlick setzt die Halteanzeige zurück.")
     { wahl ("skala", { "dBFS", "K-20", "K-14", "K-12", "PPM DIN", "PPM EBU", "VU" }, "Skala"); wahl ("vuNull", { U8 ("0 VU = −18"), U8 ("0 VU = −20"), U8 ("0 VU = −16"), U8 ("0 VU = −14"), U8 ("0 VU = −12"), U8 ("0 VU = −24") }, "Welcher Pegel eines Sinustons 0 VU zeigt"); schalter ("aes17", "+3", "RMS nach AES17: Ein voller Sinus zeigt 0 statt −3 dB"); }
-    void legeAus (juce::Rectangle<int>) override { knoepfe[1]->setVisible (z ("skala", 0) == 6); legeKnoepfe(); }
+    void legeAus (juce::Rectangle<int>) override { if (z ("skala", 0) > 5.5) knoepfe[1]->getProperties().remove ("weg"); else knoepfe[1]->getProperties().set ("weg", 1); legeKnoepfe(); }
     void mouseDown (const juce::MouseEvent& e) override { if (e.y > 34) { auto& q = const_cast<Blick&> (b); for (int c = 0; c < 2; ++c) q.halt[c] = q.haltTp[c] = 0; repaint(); } }
     void male (G& g, R r) override
     {

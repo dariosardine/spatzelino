@@ -184,6 +184,7 @@ Klangbild mische (const std::vector<Klangbild>& l)
     for (size_t b = 0; b < (size_t) baender; ++b)
     {   // the range covers the songs, never narrower than 3 dB
         float t = 1e9f, h = -1e9f; for (auto& k : l) if (k.da) { t = std::min (t, k.mittel[b]); h = std::max (h, k.mittel[b]); }
+        if (n >= 8) { std::vector<float> v; for (auto& k : l) if (k.da) v.push_back (k.mittel[b]); std::sort (v.begin(), v.end()); t = v[v.size() / 10]; h = v[v.size() * 9 / 10]; }       // many songs: the middle 80 %
         if (n == 1) { t = r.mittel[b] - 3; h = r.mittel[b] + 3; } r.tief[b] = std::min (t, r.mittel[b] - 1.5f); r.hoch[b] = std::max (h, r.mittel[b] + 1.5f);
     }
     return r;
@@ -366,7 +367,7 @@ std::vector<Hinweis> pruefe (const PruefDaten& d)
         std::sort (t.begin(), t.end(), [] (auto& x, auto& y) { return x.gewicht > y.gewicht; }); for (size_t i = 0; i < std::min<size_t> (2, t.size()); ++i) h.push_back (t[i]);
     }
     std::stable_sort (h.begin(), h.end(), [] (auto& a, auto& b) { return a.gewicht > b.gewicht; });
-    if (h.empty() || h.front().gewicht < 2) neu (0, "Keine Probleme gefunden", "Alle Prüfungen bestanden. Ob es gut klingt, entscheidet dein Ohr.");
+    if (h.empty() || h.front().gewicht < 2) neu (0, h.empty() ? "Keine Probleme gefunden" : "Sonst keine Probleme gefunden", "Alles andere ist bestanden. Ob es gut klingt, entscheidet dein Ohr.");
     return h;
 }
 }
