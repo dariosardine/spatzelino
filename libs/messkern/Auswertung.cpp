@@ -417,11 +417,12 @@ std::vector<Hinweis> pruefe (const PruefDaten& d)
 {
     std::vector<Hinweis> h; const auto neu = [&h] (int g, std::string t, std::string x, std::string r = {}, double wann = -1, int art = 0, double von = 0) { h.push_back ({ g, std::move (t), std::move (x), std::move (r), wann, art, von, 0 }); };
     const auto& w = d.w; if (w.sekunden < 3 || w.i <= -70) { neu (1, "Noch zu wenig gehört", "Bitte mindestens einige Sekunden abspielen.", ""); return h; }
-    int clip = 0, knack = 0, aus = 0, tp = 0, un = 0; double tClip = -1, tKnack = -1, tAus = -1, tTp = -1, hoch = -200;
-    for (auto& e : d.ereignisse) switch (e.art) { case Fehler::clip: if (clip++ == 0) tClip = e.t; break; case Fehler::knackser: if (knack++ == 0) tKnack = e.t; break; case Fehler::aussetzer: if (aus++ == 0) tAus = e.t; break; case Fehler::spitze: if (e.wert > hoch) { hoch = e.wert; tTp = e.t; } ++tp; break; case Fehler::ungueltig: ++un; break; case Fehler::gleichspannung: break; }
+    int clip = 0, knack = 0, aus = 0, un = 0; double tClip = -1, tKnack = -1, tAus = -1;
+    for (auto& e : d.ereignisse) switch (e.art) { case Fehler::clip: if (clip++ == 0) tClip = e.t; break; case Fehler::knackser: if (knack++ == 0) tKnack = e.t; break; case Fehler::aussetzer: if (aus++ == 0) tAus = e.t; break; case Fehler::spitze: break; case Fehler::ungueltig: ++un; break; case Fehler::gleichspannung: break; }
     if (un > 0) neu (3, "Ungültige Werte im Signal", "Ein Plugin davor liefert keine gültigen Zahlen.", "Plugins davor einzeln ausschalten, bis die Meldung verschwindet.");
     if (clip > 0) neu (3, "Übersteuert", std::to_string (clip) + (clip == 1 ? " Stelle" : " Stellen") + " mit abgeschnittenen Spitzen.", "Pegel vor dieser Stelle senken. Schon übersteuerte Aufnahmen reparieren oder neu aufnehmen.", tClip, 3);
-    if (tp > 0 && d.summe) neu (w.spitze() > 0 ? 3 : 2, "True Peak zu hoch", "Höchste Spitze " + z (w.spitze()) + " dBTP, Grenze " + z (d.tpGrenze) + ".", (d.fertig ? "Ausgang des Limiters um " : "Summe um ") + z (w.spitze() - d.tpGrenze + 0.05) + " dB senken.", tTp, 2);
+    const bool zuHoch = w.spitze() > d.tpGrenze + 0.005;
+    if (zuHoch && d.summe) neu (w.spitze() > 0 ? 3 : 2, "True Peak zu hoch", "Höchste Spitze " + z (w.spitze()) + " dBTP, Grenze " + z (d.tpGrenze) + ".", (d.fertig ? "Ausgang des Limiters um " : "Summe um ") + z (w.spitze() - d.tpGrenze + 0.05) + " dB senken.", w.tpBei, 2);
     if (aus > 0) neu (3, "Aussetzer", std::to_string (aus) + (aus == 1 ? " kurze Lücke" : " kurze Lücken") + " mitten im Ton.", "Stelle ansehen. Oft ein harter Schnitt oder ein überlasteter Computer.", tAus, 5);
     if (knack > 0) neu (2, "Knackser", std::to_string (knack) + (knack == 1 ? " Verdacht." : " Verdachtsfälle."), "Hör die Stellen in der Fehlerliste kurz an. Ist es ein Schnitt, hilft ein kurzer Crossfade.", tKnack, 4);
     if (std::abs (d.gleichspannung) > 0.001) neu (2, "Gleichspannung", "Die Mitte liegt bei " + z (dbA (std::abs (d.gleichspannung))) + " dBFS statt bei null.", "Einen Low-Cut bei 20 Hz auf die Spur setzen.", -1, 9);
@@ -435,7 +436,7 @@ std::vector<Hinweis> pruefe (const PruefDaten& d)
         if (std::abs (w.balance) > 1.5) neu (2, "Schieflage", std::string (w.balance > 0 ? "Rechts" : "Links") + " ist " + z (std::abs (w.balance)) + " dB lauter.", "Panorama der lautesten Spuren prüfen.", -1, 8, w.balance > 0 ? 1 : -1);
         if (w.psrMin > 0 && w.psrMin < 6 && w.i > -16) neu (2, "Stark zusammengedrückt", "An der dichtesten Stelle liegen Spitze und Lautheit nur " + z (w.psrMin) + " dB auseinander.", "Weniger Limiter oder Summenkompression probieren und gleich laut vergleichen.");
         if (d.lufsZiel < 0 && std::abs (w.i - d.lufsZiel) > 1) neu (1, w.i > d.lufsZiel ? "Lauter als dein Ziel" : "Leiser als dein Ziel", z (w.i) + " LUFS statt " + z (d.lufsZiel) + ".", "");
-        if (! d.fertig && w.spitze() > -3 && tp == 0) neu (1, "Wenig Luft für das Mastering", "Höchste Spitze " + z (w.spitze()) + " dBTP.", "Für das Mastering reichen −6 bis −3 dBTP.");
+        if (! d.fertig && w.spitze() > -3 && ! zuHoch) neu (1, "Wenig Luft für das Mastering", "Höchste Spitze " + z (w.spitze()) + " dBTP.", "Für das Mastering reichen −6 bis −3 dBTP.");
         if (d.fertig && w.lra > 0 && w.lra < 2.5 && w.sekunden > 60) neu (1, "Kaum Unterschied zwischen den Teilen", "Lautheitsumfang nur " + z (w.lra) + " LU.", "Prüfen, ob der Refrain wirklich größer wirkt als die Strophe.");
     }
     if (d.ziel != nullptr && d.ziel->da && d.bild.da)

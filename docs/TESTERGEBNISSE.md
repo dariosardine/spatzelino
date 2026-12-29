@@ -58,7 +58,7 @@ Gefunden und behoben: Hinweise schon während des Lernens; Status sprang nach de
 
 ## Spatzelino Messen (29.12.2026)
 
-**Testprogramm:** 189 Prüfungen, 0 Fehler. Dazu ein Lauf mit Fadenprüfung (ThreadSanitizer, 0 Befunde) und einer mit Speicherprüfung (AddressSanitizer, 0 Befunde).
+**Testprogramm:** 192 Prüfungen, 0 Fehler. Dazu ein Lauf mit Fadenprüfung (ThreadSanitizer, 0 Befunde) und einer mit Speicherprüfung (AddressSanitizer, 0 Befunde).
 
 | Prüfung | Ergebnis |
 |---|---|
@@ -75,3 +75,14 @@ Gefunden und behoben: Hinweise schon während des Lernens; Status sprang nach de
 Die Tonarten und Tempi der Vergleichssongs stammen aus dem Gedächtnis, einzelne können falsch sein.
 
 Gefunden und behoben: Referenzen und Mixstände verloren beim Laden ihr Spektrum; Knackser-Fehlalarme an echter Musik; Stille hinter dem Song verfälschte RMS, Crest und DR; Brummen-Fehlalarme durch Bass; Tonart traf zuerst nur jeden zweiten Song.
+
+**In Cubase 15 Pro (Testprojekt, 44,1 kHz, 32 Bit float):**
+
+| Prüfung | Ergebnis |
+|---|---|
+| Gegen SuperVision von Steinberg, 90 s Mix | beide −18,6 LUFS, −3,30 dBTP, Umfang 2,7; Momentan max. −16,4 gegen −16,5 |
+| Export bei eingeschaltetem „Mono hören“ | gleich dem Original, größte Abweichung 0,0000000001 (−199 dBFS, Rundung von Cubase) |
+| Speichern und Laden | Songmessung bleibt |
+| Dateien laden | MP3, FLAC und WAV über Windows |
+| Referenz anhören, Mixstand, Bericht, zweites Fenster, Kettenvergleich | laufen; zwei Instanzen hintereinander zeigen 0,0 dB und 0 Samples Unterschied |
+| MP3-Verdacht | 99 von 104 MP3-Dateien erkannt, 2 von 70 verlustfreien Songs fälschlich |

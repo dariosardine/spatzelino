@@ -374,6 +374,7 @@ void MessProzessor::getStateInformation (juce::MemoryBlock& m)
                 sp ([&] (const Zelle& c) { z.writeByte (c.da ? 1 : 0); }); for (int a = 0; a < 2; ++a) { sp ([&, a] (const Zelle& c) { z.writeFloat (c.q[a]); }); sp ([&, a] (const Zelle& c) { z.writeFloat (c.tp[a]); }); sp ([&, a] (const Zelle& c) { z.writeFloat (c.sp[a]); }); }
                 sp ([&] (const Zelle& c) { z.writeFloat (c.k); }); sp ([&] (const Zelle& c) { z.writeFloat (c.lr); }); sp ([&] (const Zelle& c) { z.writeShort ((short) c.clips); }); sp ([&] (const Zelle& c) { z.writeFloat (c.hz); }); sp ([&] (const Zelle& c) { z.writeFloat (c.sicher); }); sp ([&] (const Zelle& c) { z.writeFloat (c.bpm); });
                 for (int b = 0; b < baender; ++b) { sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.band[b]); }); sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.seite[b]); }); sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.links[b]); }); } for (int b = 0; b < 8; ++b) sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.phase[b]); }); for (int b = 0; b < 12; ++b) sp ([&, b] (const Zelle& c) { z.writeByte ((char) c.chroma[b]); }); }
+            { juce::String e; for (size_t i = 0; i < juce::jmin<size_t> (500, kern.ereignisse.size()); ++i) { const auto& q = kern.ereignisse[i]; e << (int) q.art << " " << juce::String (q.t, 4) << " " << juce::String (q.wert, 2) << " "; } x.setAttribute ("ereignisse", e.trimEnd()); }
             auto* c = x.createNewChildElement ("Song"); c->setAttribute ("rate", kern.rate); c->addTextElement (juce::Base64::toBase64 (o.getData(), o.getDataSize()));
         }
     }
@@ -402,7 +403,7 @@ void MessProzessor::setStateInformation (const void* d, int n)
             sp ([&] (Zelle& q) { q.k = std::abs (fl (1e6f)); }); sp ([&] (Zelle& q) { q.lr = fl (1e6f); }); sp ([&] (Zelle& q) { q.clips = (std::uint16_t) z.readShort(); }); sp ([&] (Zelle& q) { q.hz = std::abs (fl (1e5f)); }); sp ([&] (Zelle& q) { q.sicher = std::abs (fl (1)); }); sp ([&] (Zelle& q) { q.bpm = std::abs (fl (1000)); });
             for (int b = 0; b < baender; ++b) { sp ([&, b] (Zelle& q) { q.band[b] = (std::uint8_t) z.readByte(); }); sp ([&, b] (Zelle& q) { q.seite[b] = (std::uint8_t) z.readByte(); }); sp ([&, b] (Zelle& q) { q.links[b] = (std::uint8_t) z.readByte(); }); } for (int b = 0; b < 8; ++b) sp ([&, b] (Zelle& q) { q.phase[b] = (std::int8_t) z.readByte(); }); for (int b = 0; b < 12; ++b) sp ([&, b] (Zelle& q) { q.chroma[b] = (std::uint8_t) z.readByte(); });
             const double r = c->getDoubleAttribute ("rate", 48000); if (r > 7000 && r < 800000 && std::abs (r - kern.rate) > 0.5) kern.vorbereiten (r);
-            const std::lock_guard k (kern.schloss); kern.song = std::move (s); ++kern.stand;
+            const std::lock_guard k (kern.schloss); kern.song = std::move (s); ++kern.stand; kern.ereignisse.clear(); const auto e = juce::StringArray::fromTokens (x->getStringAttribute ("ereignisse"), " ", {}); for (int j = 0; j + 2 < e.size() && j < 1500; j += 3) if (const int art = e[j].getIntValue(); art >= 0 && art <= (int) Fehler::spitze) { const double t = e[j + 1].getDoubleValue(); const float w = e[j + 2].getFloatValue(); if (t >= 0 && t < 36000 && std::isfinite (w)) kern.ereignisse.push_back ({ (Fehler) art, t, w }); }
         }
     }
     uebernimm(); ++refStand;
