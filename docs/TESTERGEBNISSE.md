@@ -133,7 +133,7 @@ Ziel „höchstens 30 % mehr“ erreicht: im teuersten Fall 16 % mehr. Grund: Be
 Dabei gefunden und behoben: Das Fenster war für den Laptop zu hoch. Es passt sich jetzt beim ersten Öffnen an und merkt
 sich seine Größe.
 
-Wichtig für den Hall: Ohne Verbindung im Mixer berechnet Cubase den Hall-Kanal vor den Spuren, der Hall kam im Test 5,8 ms
+Wichtig für den Hall: Ohne Verbindung im Mixer berechnet Cubase den Hall-Kanal vor den Spuren, der Hall kam im Test 6 bis 17 ms
 zu spät. Mehr Sync-Puffer hilft nicht. Abhilfe: in Cubase auf einer Spur einen Send auf den Hall-Kanal anlegen und
 ausgeschaltet lassen. Gegengeprüft: mit 5, 4 und 1 Send „sample-genau“, ohne Send wieder zu spät. Stage misst die Verspätung jetzt, meldet
 sie unter „Prüfen“ und erklärt die Abhilfe im Assistenten.
