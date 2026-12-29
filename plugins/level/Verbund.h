@@ -9,6 +9,7 @@ class LevelProzessor;
 // process, so they can talk directly. Message thread only, except the three switches.
 namespace Verbund
 {
+constexpr double gleichGenug = 0.03;      // dB. The gain knob has steps of 0.01 and the saved measurement is packed, so less than this is no news
     void melde (LevelProzessor*, bool an);
     std::vector<LevelProzessor*> alle();                                 // in the order of the mixer
     LevelProzessor* vorgaenger (const LevelProzessor&);                  // the first Level on the same channel, before this one

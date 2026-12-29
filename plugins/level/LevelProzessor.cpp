@@ -763,7 +763,7 @@ const Pegel::Ergebnis& LevelProzessor::letztesErgebnis()
 juce::String LevelProzessor::warnung (const Pegel::Ergebnis& e) const
 {
     auto db = [] (double v) { return zahl (v, 1); };
-    if (! hatGelernt() || edits->gewollt) return {};
+    if (! hatGelernt() || lerner.laeuft() || edits->gewollt) return {};      // half a song says nothing yet
     if (passtNichtBei.load() >= 0) return U8 ("Ton passt ab ") + juce::String (passtNichtBei.load() / 60) + ":" + juce::String (passtNichtBei.load() % 60).paddedLeft ('0', 2) + U8 (" nicht mehr zur Kurve");
     if (e.nurRauschen) return U8 ("fast nur Rauschen, kein Vorschlag");
     if (e.uebersteuert) return U8 ("übersteuert an ") + juce::String (e.uebersteuertStellen) + " Stellen";

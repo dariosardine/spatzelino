@@ -117,7 +117,7 @@ void LevelBedienfeld::resized()
 {
     const float m = (float) getWidth() / (float) breite;
     inhalt.setTransform (juce::AffineTransform::scale (m));
-    p.fensterMass = m;
+    if (std::abs (m - p.fensterMass.load()) > 0.012f) p.fensterMass = m;      // hosts round to screen pixels, without this the window shrinks a little at every opening
 }
 
 void LevelBedienfeld::knopf (juce::TextButton& b, const juce::String& t, const char* h, std::function<void()> f)
@@ -356,7 +356,7 @@ void LevelBedienfeld::aktualisiere()
     lernen.setButtonText (l ? U8 ("Lernen beenden") : p.hatGelernt() ? "Neu lernen" : "Lernen"); lernen.setToggleState (l, juce::dontSendNotification);
     abschnitt.setEnabled (p.hatGelernt() && ! l);
     const double unterschied = pre ? erg.gain : erg.gain - p.wert ("gain");
-    const bool neu = erg.genug && (std::abs (unterschied) > 0.006 || (p.neuesNichtAngewendet() && p.rolle() == 0));
+    const bool neu = erg.genug && (std::abs (unterschied) > Verbund::gleichGenug || (p.neuesNichtAngewendet() && p.rolle() == 0));
     anwenden.setButtonText (pre ? U8 ("In Cubase eingetragen") : l ? U8 ("Vorläufig anwenden") : p.gruppe() > 0 ? "Auf die ganze Gruppe anwenden" : "Anwenden");
     anwenden.setTooltip (pre ? U8 ("Klick hier, nachdem du den Wert in Cubase eingetragen hast. Das Plugin rechnet ihn dann ein, ohne neues Lernen.") : U8 ("Stellt den Gain auf das Ziel und schaltet Ride und Pausen auf das neu Gelernte um. Erst jetzt ändert sich der Klang."));
     anwenden.setEnabled (frei && neu);
@@ -501,7 +501,7 @@ void LevelBedienfeld::zeichneLernen (juce::Graphics& g)
     }
     // one hint, the most important one
     juce::String h; auto f = C::amber;
-    const bool gleich = std::abs (p.wert ("pregain") > 0.5 ? erg.gain : erg.gain - p.wert ("gain")) < 0.006;
+    const bool gleich = std::abs (p.wert ("pregain") > 0.5 ? erg.gain : erg.gain - p.wert ("gain")) < Verbund::gleichGenug;
     if (l) {}
     else if (p.passtNichtBei.load() >= 0) h = U8 ("Ab ") + Zeitleiste::zeit (p.passtNichtBei.load()) + U8 (" passt der Ton nicht mehr zur Kurve. Bitte diesen Abschnitt neu lernen.");
     else if (Verbund::busWartet (p)) h = U8 ("Bus: erst die Einzelspuren anwenden, dann hier lernen.");

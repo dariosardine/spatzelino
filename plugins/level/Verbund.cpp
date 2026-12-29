@@ -133,7 +133,7 @@ std::vector<Zeile> uebersicht()
         const auto& e = p->letztesErgebnis();
         z.gain = p->wert ("gain") + p->preGain(); z.ziel = p->wert ("ziel");
         if (p->hatGelernt()) { z.gemessen = e.gemessen; z.vorschlag = e.gain; if (e.gemessen > -190) z.danach = e.gemessen + p->wert ("gain"); }
-        z.kannAnwenden = e.genug && p->hatGelernt() && ! p->lernt() && ! p->gesperrt() && (std::abs (e.gain - p->wert ("gain")) > 0.006 || p->neuesNichtAngewendet());
+        z.kannAnwenden = e.genug && p->hatGelernt() && ! p->lernt() && ! p->gesperrt() && (std::abs (e.gain - p->wert ("gain")) > gleichGenug || p->neuesNichtAngewendet());
         // in a group the common gain counts, not the own proposal
         if (z.gruppe > 0) z.kannAnwenden = e.genug && p->hatGelernt() && ! p->lernt() && ! p->gesperrt() && (p->neuesNichtAngewendet() || p->angewendet() == nullptr || p->angewendet()->eigene == nullptr);
         z.status = p->lernt() ? (p->lerner.ende() > 0 && p->spielt() ? U8 ("lernt …") : U8 ("wartet auf Start")) : ! p->hatGelernt() ? (busWartet (*p) ? U8 ("Bus: erst Spuren anwenden") : juce::String ("nicht gelernt"))
