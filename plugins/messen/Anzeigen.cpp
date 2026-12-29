@@ -170,12 +170,12 @@ struct Histo : Anzeige
 
 struct Streaming : Anzeige
 {
-    Streaming (MessProzessor& pr, Blick& bl) : Anzeige (pr, bl, "Streaming", "Was die Dienste mit diesem Song machen, wenn ihre Lautstärke-Anpassung an ist.\nOffiziell: vom Dienst genannt. Gemessen: von anderen nachgemessen, kann sich ändern.\nDie Zahlen sind kein Ziel. Lauter gemischte Songs werden nur leiser gedreht.") {}
+    Streaming (MessProzessor& pr, Blick& bl) : Anzeige (pr, bl, "Streaming", "Was die Dienste mit diesem Song machen, wenn ihre Lautstärke-Anpassung an ist.\nOffiziell: vom Dienst genannt. Gemessen: von anderen nachgemessen, kann sich ändern.\n„Gebremst“: Die Spitzen lassen kein Anheben zu.\nDie Zahlen sind kein Ziel. Lauter gemischte Songs werden nur leiser gedreht.") {}
     void male (G& g, R r) override
     {
         const auto& w = b.song; const auto& l = dienste(); const float h = juce::jmin (30.0f, r.getHeight() / (float) (l.size() + 1)); const float c1 = r.getWidth() * 0.34f, c2 = r.getWidth() * 0.18f; const auto zeile = [&] (const juce::String& a, const juce::String& x, const juce::String& y, const juce::String& z2, juce::Colour f, juce::Colour f2) { auto q = r.removeFromTop (h); text (g, a, q.removeFromLeft (c1), 12.5f, f == C::muted ? f : C::text, f == C::muted ? 0 : 1); text (g, x, q.removeFromLeft (c2), 12, C::muted); text (g, y, q.removeFromLeft (c2 * 1.15f), 12.5f, f, 1); text (g, z2, q, 11.5f, f2); };
         zeile ("Dienst", "Ziel", "Anpassung", "Ergebnis", C::muted, C::muted);
-        for (auto& d : l) { if (w.i <= -70) { zeile (U8 (d.name), db (d.ziel, 0) + " LUFS", U8 ("–"), {}, C::muted, C::muted); continue; } const auto e = beimDienst (d, w.i, w.spitze()); zeile (U8 (d.name), db (d.ziel, 0) + " LUFS", db (e.aenderung, 1, true) + " dB", e.begrenzt ? U8 ("gebremst durch Spitzen, ") + db (e.lufs) + " LUFS" : ! d.lauter && w.i < d.ziel ? "bleibt leiser, " + db (e.lufs) + " LUFS" : db (e.lufs) + " LUFS, " + db (e.spitze) + " dBTP", e.aenderung < -3 ? C::amber : C::value, e.spitze > 0 ? C::warn : C::muted); }
+        for (auto& d : l) { if (w.i <= -70) { zeile (U8 (d.name), db (d.ziel, 0) + " LUFS", U8 ("–"), {}, C::muted, C::muted); continue; } const auto e = beimDienst (d, w.i, w.spitze()); zeile (U8 (d.name), db (d.ziel, 0) + " LUFS", db (e.aenderung, 1, true) + " dB", e.begrenzt ? U8 ("gebremst, ") + db (e.lufs) + " LUFS" : ! d.lauter && w.i < d.ziel ? "bleibt leiser, " + db (e.lufs) + " LUFS" : db (e.lufs) + " LUFS, " + db (e.spitze) + " dBTP", e.aenderung < -3 ? C::amber : C::value, e.spitze > 0 ? C::warn : C::muted); }
     }
 };
 
