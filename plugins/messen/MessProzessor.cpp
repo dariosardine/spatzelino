@@ -348,7 +348,7 @@ Werte liesWerte (const juce::XmlElement& x) { Werte w; const auto g = [&x] (cons
 }
 void MessProzessor::getStateInformation (juce::MemoryBlock& m)
 {
-    const juce::ScopedLock sl (zustand); juce::XmlElement x ("SpatzelinoMessen"); x.setAttribute ("format", 1); x.setAttribute ("projektId", projektId); x.setAttribute ("instanzId", instanzId); x.setAttribute ("breite", fensterB); x.setAttribute ("hoehe", fensterH);
+    const juce::ScopedLock sl (zustand); juce::XmlElement x ("SpatzelinoMessen"); x.setAttribute ("format", 2); x.setAttribute ("projektId", projektId); x.setAttribute ("instanzId", instanzId); x.setAttribute ("breite", fensterB); x.setAttribute ("hoehe", fensterH);
     if (auto e = einst.createXml()) x.addChildElement (e.release());
     for (auto& r : referenzen) { auto* c = x.createNewChildElement ("Referenz"); c->setAttribute ("name", r->name); c->setAttribute ("pfad", r->pfad); c->setAttribute ("aktiv", r->aktiv); c->setAttribute ("marke", r->marke); c->setAttribute ("schleifeBis", r->schleifeBis); c->setAttribute ("bpm", r->bpm); c->setAttribute ("chroma", b64 (r->chroma.data(), sizeof r->chroma)); schreibeBild (*c, r->bild); schreibeWerte (*c, r->werte); juce::String v; for (float q : r->verlauf) v << juce::roundToInt (juce::jmax (-99.0f, q) * 10) << " "; c->setAttribute ("verlauf", v.trimEnd()); }
     for (auto& s : staende) { auto* c = x.createNewChildElement ("Stand"); c->setAttribute ("name", s.name); c->setAttribute ("zeit", juce::String (s.zeit)); schreibeBild (*c, s.bild); schreibeWerte (*c, s.w); }
@@ -382,7 +382,7 @@ void MessProzessor::setStateInformation (const void* d, int n)
         else if (c->hasTagName ("Stand")) { Stand s; s.name = c->getStringAttribute ("name"); s.zeit = c->getStringAttribute ("zeit").getLargeIntValue(); s.bild = liesBild (*c); s.w = liesWerte (*c); if (staende.size() < 30) staende.push_back (s); }
         else if (c->hasTagName ("Standbild")) { Standbild s; s.name = c->getStringAttribute ("name"); s.sichtbar = c->getBoolAttribute ("sichtbar", true); if (hol (c->getStringAttribute ("db"), s.db)) { for (auto& q : s.db) if (! std::isfinite (q)) q = -200; if (standbilder.size() < 20) standbilder.push_back (s); } }
         else if (c->hasTagName ("Teil")) { if (eigeneTeile.size() < 200) eigeneTeile.push_back ({ juce::jmax (0.0, c->getDoubleAttribute ("ab")), c->getStringAttribute ("name") }); }
-        else if (c->hasTagName ("Song"))
+        else if (c->hasTagName ("Song") && x->getIntAttribute ("format") == 2)       // the map is only read in its own layout
         {
             juce::MemoryOutputStream o; if (! juce::Base64::convertFromBase64 (o, c->getAllSubText())) continue;
             juce::MemoryInputStream i (o.getData(), o.getDataSize(), false); juce::GZIPDecompressorInputStream z (i); const int l = z.readInt(); if (l <= 0 || l > 36000) continue;
