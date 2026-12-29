@@ -55,3 +55,23 @@ Testprojekt mit 8 Spuren (Kopien aus „Immer noch, zu zweit“), 44,1 kHz, 32 B
 | Ride als Automation | wird geschrieben und gelesen |
 
 Gefunden und behoben: Hinweise schon während des Lernens; Status sprang nach dem Laden auf „bereit“; Fenster wurde bei jedem Öffnen etwas kleiner; der Schalter „Ride als Automation“ wurde selbst automatisiert und ließ sich nicht mehr umstellen; der Musik-Bezug hob die höchste Spitze über den Spitzen-Schutz (gemessen +1,5 dB, jetzt 0,01 dB).
+
+## Spatzelino Messen (29.12.2026)
+
+**Testprogramm:** 189 Prüfungen, 0 Fehler. Dazu ein Lauf mit Fadenprüfung (ThreadSanitizer, 0 Befunde) und einer mit Speicherprüfung (AddressSanitizer, 0 Befunde).
+
+| Prüfung | Ergebnis |
+|---|---|
+| EBU Tech 3341 (LUFS, True Peak) und 3342 (Umfang) | alle benutzten Fälle innerhalb der Toleranz |
+| Ausgang gleich Eingang | Bit für Bit, 32 und 64 Bit, 44,1 bis 768 kHz, Puffer 1 bis 8192 |
+| 19 zufällige Songs gegen ffmpeg (ebur128) | LUFS, Umfang und True Peak gleich, höchstens 0,1 Abstand; einmal wich der Umfang ab, eine zweite Rechnung aus den Rohwerten gab Messen recht (3,1 LU) |
+| Purple Rain, 192 kHz | True Peak 0,18 dBTP bei 5:35,8, von einer eigenen Rechnung mit 8-fachem Oversampling bestätigt; Pegel pro Kanal gleich wie ffmpeg |
+| Tonart an 61 bekannten Songs | 46 genau richtig, 59 unter den ersten drei. Die angezeigte Sicherheit stimmt mit der Trefferquote überein |
+| Tempo an 82 bekannten Songs | 80 richtig, halbes oder doppeltes Tempo mitgezählt, 71 genau |
+| Grenzfrequenz und Hochrechnen | 8 von 8 Fällen richtig, auf 2 % genau |
+| Knackser in fertiger Musik | 32 von 41 Songs ohne Meldung |
+| Last | Audio-Thread 0,006 % pro Spur, Zeichnen etwa 6 ms je Bild |
+
+Die Tonarten und Tempi der Vergleichssongs stammen aus dem Gedächtnis, einzelne können falsch sein.
+
+Gefunden und behoben: Referenzen und Mixstände verloren beim Laden ihr Spektrum; Knackser-Fehlalarme an echter Musik; Stille hinter dem Song verfälschte RMS, Crest und DR; Brummen-Fehlalarme durch Bass; Tonart traf zuerst nur jeden zweiten Song.
