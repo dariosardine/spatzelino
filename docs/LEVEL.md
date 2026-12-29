@@ -27,7 +27,7 @@
 
 # Phase 3 bis 5
 
-- **Presets** füllen nur Regler. Der Gain und der Pre-Gain-Modus werden nie angefasst. Low-Cut und S-Laute zählen schon beim Lernen: Preset vor dem Lernen wählen.
+- **Presets** füllen nur Regler. Der Gain und der Pre-Gain-Modus werden nie angefasst. Low-Cut und S-Laute zählen schon beim Lernen. An 10 echten Spuren änderten sie das Ergebnis um höchstens 0,4 dB, deshalb gibt es nur einen leisen Hinweis.
 - **Gruppe:** kleinster Vorschlag aller Mitglieder als gemeinsamer Gain, eine Kurve aus dem jeweils lautesten Mitglied. Jede Spur vergleicht sich weiter mit ihren eigenen Messdaten.
 - **Zentralschalter** werden nicht gespeichert und gelten auch im Export: Was man hört, wird exportiert.
 - **Musik-Bezug** merkt sich die Lautstärke der anderen Spuren beim Anwenden. Danach hängt der Klang von keiner anderen Spur mehr ab.

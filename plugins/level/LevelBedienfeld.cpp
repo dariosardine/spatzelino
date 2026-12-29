@@ -503,13 +503,13 @@ void LevelBedienfeld::zeichneLernen (juce::Graphics& g)
     juce::String h; auto f = C::amber;
     const bool gleich = std::abs (p.wert ("pregain") > 0.5 ? erg.gain : erg.gain - p.wert ("gain")) < 0.006;
     if (l) {}
-    else if (p.filterGeaendert()) h = U8 ("Low-Cut oder S-Laute geändert: bitte neu lernen.");
     else if (p.passtNichtBei.load() >= 0) h = U8 ("Ab ") + Zeitleiste::zeit (p.passtNichtBei.load()) + U8 (" passt der Ton nicht mehr zur Kurve. Bitte diesen Abschnitt neu lernen.");
     else if (Verbund::busWartet (p)) h = U8 ("Bus: erst die Einzelspuren anwenden, dann hier lernen.");
     else if (erg.genug && erg.amAnschlag) h = U8 ("Mehr als 48 dB geht nicht. Bitte die Aufnahme prüfen.");
     else if (erg.genug && erg.einzelneSpitze) h = U8 ("Eine einzelne Spitze bei ") + Zeitleiste::zeit (erg.spitzeBei) + U8 (" bremst. Ohne sie wären ") + db (erg.ohneSpitze, true) + U8 (" dB möglich.");
     else if (erg.genug && erg.spitzeBremst) h = U8 ("Spitzen-Schutz: bleibt ") + db (erg.fehltZumZiel) + U8 (" dB unter dem Ziel, damit keine Spitze zu hoch wird.");
     else if (p.neuesNichtAngewendet() && p.fahrt() != nullptr) h = U8 ("Neu gelernt. Bis zum Anwenden gilt noch die alte Kurve.");
+    else if (p.filterGeaendert()) { h = U8 ("Low-Cut oder S-Laute geändert: zählt ab dem nächsten Lernen, meist unter 0,5 dB."); f = C::muted; }
     else if (erg.genug && erg.inToleranz) { h = U8 ("Nah genug am Ziel, der Gain bleibt."); f = C::value; }
     else if (erg.genug && gleich && ! p.neuesNichtAngewendet()) { h = "Angewendet. Die Spur liegt auf dem Ziel."; f = C::value; }
     g.setColour (f); g.setFont (font (12.5f)); g.drawFittedText (h, 240, 472, 340, 34, juce::Justification::centredLeft, 2, 0.9f);

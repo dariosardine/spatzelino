@@ -15,7 +15,7 @@ juce::TextButton& Uebersicht::knopf (juce::TextButton& b, const char* t, const c
 }
 Uebersicht::Uebersicht (LevelProzessor& pr) : p (pr)
 {
-    knopf (namen, "Presets nach Namen", "Lädt für jede Spur ohne Preset das passende Instrument, erkannt am Spurnamen. Am besten vor dem Lernen, weil Low-Cut und S-Laute schon beim Lernen zählen. Am Klang ändert sich dadurch nichts.").onClick = [this]
+    knopf (namen, "Presets nach Namen", "Lädt für jede Spur ohne Preset das passende Instrument, erkannt am Spurnamen. Geht vor oder nach dem Lernen. Am Klang ändert sich dadurch nichts, solange noch nichts angewendet ist.").onClick = [this]
     {
         int n = 0; juce::String g; for (auto& z : zeilen) if (z.p->genreId().isNotEmpty()) g = z.p->genreId();
         for (auto& z : zeilen) if (! z.p->hatVorlage() && ! z.p->gesperrt()) if (auto* i = Vorlagen::erkenne (z.p->spurname())) { z.p->ladeVorlage (i->id, g); ++n; }
