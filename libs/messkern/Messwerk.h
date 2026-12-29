@@ -140,7 +140,7 @@ private:
     std::vector<float> puffer; 
     std::array<double, 30> tpReihe {}; int tpReihePos = 0;
     double dc[2] {}, korrS[3] {}; bool liefVorher = false, zelleVoll = false;
-    std::int64_t kandidat = -1, rohPosJetzt = 0, posJetzt = 0, stueckPos = 0; float kandidatWert = 0; double kandidatUmgebung = 0, vorNull = 0;
+    std::int64_t kandidat = -1, rohPosJetzt = 0, posJetzt = 0, stueckPos = 0; float kandidatWert = 0; double lautestes = nichts; double kandidatUmgebung = 0, vorNull = 0;
     Spektrum::Bild zwischen; std::uint32_t bildZaehler = 0; std::array<float, spalten> ruheLauf {};
     void noten (const Spektrum::Teil&);
 };

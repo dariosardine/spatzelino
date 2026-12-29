@@ -111,7 +111,7 @@ void Messwerk::ruecksetzen()
 {
     const std::lock_guard sl (schloss);
     strom.clear(); ereignisse.clear(); halt = {}; summe = {}; summenGewicht = 0; terzMax = {}; ruhe.fill (200); stimmung = {}; m = s = nichts; bitsBenutzt = 0; verloren = 0; ++stand;
-    ueberVoll = false;
+    ueberVoll = false; lautestes = nichts;
 }
 void Messwerk::vergissSong() { const std::lock_guard sl (schloss); song.clear(); wellen.clear(); anschlaege.clear(); ++stand; }
 void Messwerk::neuerOrt()
@@ -131,7 +131,7 @@ void Messwerk::hoere (float* l, float* r, int n) const
 void Messwerk::verarbeite (const Stueck& st)
 {
     const std::lock_guard sl (schloss);
-    if (st.anfang || st.pos != erwartet) { neuerOrt(); if (v.beimStartNeu && st.laeuft && ! liefVorher) { strom.clear(); ereignisse.clear(); halt = {}; summe = {}; summenGewicht = 0; terzMax = {}; ruhe.fill (200); stimmung = {}; ueberVoll = false; ++stand; } }
+    if (st.anfang || st.pos != erwartet) { neuerOrt(); if (v.beimStartNeu && st.laeuft && ! liefVorher) { strom.clear(); ereignisse.clear(); halt = {}; summe = {}; summenGewicht = 0; terzMax = {}; ruhe.fill (200); stimmung = {}; ueberVoll = false; lautestes = nichts; ++stand; } }
     liefVorher = st.laeuft; erwartet = st.pos + st.n; laeuft = st.laeuft; bpm = st.bpm; ppq = st.ppq; takt = st.takt; nenner = st.nenner;
     stueckPos = st.pos;
     if (v.haelt) { if (st.laeuft) position = erwartet; return; }
@@ -207,7 +207,7 @@ void Messwerk::verarbeite (const Stueck& st)
     {
         if (! wirdGezeigt && (++bildZaehler & 3) != 0) return;                                        // window closed: a quarter is enough for the average
         Spektrum::Bild& b = zwischen; sp.holeSpalten (t, b);
-        const double dt = t.schritt / rate * (wirdGezeigt ? 1 : 4), f = v.mittelung > 0 ? 1 - std::exp (-dt / v.mittelung) : 0; const bool laut = m > -70;
+        const double dt = t.schritt / rate * (wirdGezeigt ? 1 : 4), f = v.mittelung > 0 ? 1 - std::exp (-dt / v.mittelung) : 0; const bool laut = m > -70, pause = zeitSamples > (std::int64_t) (2 * rate) && lautestes > -60 && m < lautestes - 25;
         const bool letzter = &t == &sp.teile.front();
         if (laut && letzter) summenGewicht += dt;
         for (int c = t.von; c < t.bisSp; ++c)
@@ -216,7 +216,7 @@ void Messwerk::verarbeite (const Stueck& st)
             live.ll[z] += f * (l - live.ll[z]); live.rr[z] += f * (r - live.rr[z]); live.lr[z] += f * (y - live.lr[z]);
             if (laut) { summe.ll[z] += dt * l; summe.rr[z] += dt * r; summe.lr[z] += dt * y; }
             halt.ll[z] = std::max (halt.ll[z], l); halt.rr[z] = std::max (halt.rr[z], r); halt.lr[z] = std::max (halt.lr[z], 0.25 * (l + r + 2 * y));
-            if (zeitSamples > t.fft->groesse()) { const float q = (float) dbE (0.5 * (l + r)); auto& u = ruheLauf[z]; u += (float) (1 - std::exp (-dt / 0.5)) * (q - u); if (zeitSamples > (std::int64_t) (2 * rate) && u > -140) ruhe[z] = std::min (ruhe[z], u); }
+            if (zeitSamples > t.fft->groesse()) { const float q = (float) dbE (0.5 * (l + r)); auto& u = ruheLauf[z]; u += (float) (1 - std::exp (-dt / 0.5)) * (q - u); if (pause && u > -140) ruhe[z] = std::min (ruhe[z], u); }
         }
         for (int q = 0; q < terzen; ++q)
         {
@@ -296,7 +296,7 @@ void Messwerk::zelleFertig()
         akt.da = true; akt.k = (float) (sk / gezaehlt); akt.lr = (float) (slr / gezaehlt); for (int c = 0; c < 2; ++c) akt.q[c] = (float) (sq[c] / gezaehlt);
         if (strom.size() < 10 * 3600 * 10 && (laeuft || akt.sp[0] + akt.sp[1] > 0)) strom.push_back (akt);       // a stopped transport with silence is no measuring time
         const auto laut = [this] (size_t k) { if (strom.size() < k) return nichts; double q = 0; for (size_t j = strom.size() - k; j < strom.size(); ++j) { if (! strom[j].da) return nichts; q += strom[j].k; } return -0.691 + dbE (q / (double) k); };
-        m = laut (4); s = laut (30);
+        m = laut (4); s = laut (30); lautestes = std::max (lautestes, m);
         tonhoehe();
         double tp3 = 0; if (strom.size() >= 30) for (size_t j = strom.size() - 30; j < strom.size(); ++j) tp3 = std::max ({ tp3, (double) strom[j].tp[0], (double) strom[j].tp[1] });
         psr = tp3 > 0 && s > -70 ? dbA (tp3) - s : 0;
