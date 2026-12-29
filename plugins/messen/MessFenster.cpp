@@ -56,7 +56,7 @@ struct MessFenster::Zweites : juce::DocumentWindow
 MessFenster::MessFenster (MessProzessor& pr) : AudioProcessorEditor (pr), p (pr), seiten (pr, b, false)
 {
     setLookAndFeel (&shared()); tips.setLookAndFeel (&shared()); ++p.fenster; { const std::lock_guard sl (p.kern.schloss); p.kern.wirdGezeigt = true; }
-    int i = 0; for (auto& s : Seiten::alle()) { auto k = std::make_unique<juce::TextButton> (U8 (s.name)); k->setWantsKeyboardFocus (false); k->onClick = [this, i] { zeige (i); }; addAndMakeVisible (*k); reiter.push_back (std::move (k)); ++i; }
+    int i = 0; for (auto& s : Seiten::alle()) { auto k = std::make_unique<juce::TextButton> (U8 (s.name)); k->setRadioGroupId (77, juce::dontSendNotification); k->setWantsKeyboardFocus (false); k->onClick = [this, i] { zeige (i); }; addAndMakeVisible (*k); reiter.push_back (std::move (k)); ++i; }
     knopf (hoeren, U8 ("Hören"), "Mono, Mitte, Seite, ein Kanal oder ein Frequenzbereich. Das ändert, was du hörst, aber nie den Export.", [this] { hoerMenue(); });
     knopf (halten, "Anhalten", "Hält die Messung an, der Ton läuft weiter", [this] { p.setze ("haelt", halten.getToggleState() ? 1 : 0); }); halten.setClickingTogglesState (true); halten.setToggleState (p.zahl ("haelt", 0) > 0.5, juce::dontSendNotification);
     knopf (neu, "Neu messen", "Setzt die laufende Messung zurück. Rechts daneben unter „Mehr“ löschst du auch die Messung des Songs.", [this] { p.ruecksetzen(); for (int c = 0; c < 2; ++c) b.halt[c] = b.haltTp[c] = 0; });
