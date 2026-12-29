@@ -17,13 +17,14 @@ Uebersicht::Uebersicht (LevelProzessor& pr) : p (pr)
 {
     knopf (namen, "Presets nach Namen", "Lädt für jede Spur ohne Preset das passende Instrument, erkannt am Spurnamen. Geht vor oder nach dem Lernen. Am Klang ändert sich dadurch nichts, solange noch nichts angewendet ist.").onClick = [this]
     {
+        aktualisiere();              // a track may be gone since the last picture
         int n = 0; juce::String g; for (auto& z : zeilen) if (z.p->genreId().isNotEmpty()) g = z.p->genreId();
         for (auto& z : zeilen) if (! z.p->hatVorlage() && ! z.p->gesperrt()) if (auto* i = Vorlagen::erkenne (z.p->spurname())) { z.p->ladeVorlage (i->id, g); ++n; }
         meldung = n == 0 ? U8 ("Keine Spur ohne Preset mit bekanntem Namen gefunden.") : juce::String (n) + (n == 1 ? " Preset geladen." : " Presets geladen. Bitte kurz durchsehen."); meldungZeit = 60; aktualisiere();
     };
     knopf (lernen, "Alle lernen", "Danach den Song einmal abspielen oder exportieren. Alle Spuren messen gleichzeitig. Busse warten, bis die Einzelspuren angewendet sind.").onClick = [this]
     {
-        bool l = false; for (auto& z : zeilen) l = l || z.p->lernt();
+        aktualisiere(); bool l = false; for (auto& z : zeilen) l = l || z.p->lernt();
         if (l) Verbund::beendeAlle(); else Verbund::lerneAlle();
         aktualisiere();
     };
@@ -40,7 +41,7 @@ Uebersicht::Uebersicht (LevelProzessor& pr) : p (pr)
     };
     knopf (kit, "Kit gemeinsam", "Ein Gain für alle Schlagzeug-Mikrofone: Die Balance der Aufnahme bleibt. Aus heißt: jedes Mikrofon auf sein eigenes Ziel.").onClick = [this]
     {
-        std::vector<LevelProzessor*> l; int alt = 0; bool gleich = true;
+        aktualisiere(); std::vector<LevelProzessor*> l; int alt = 0; bool gleich = true;
         for (auto& z : zeilen) if (auto* i = Vorlagen::instrument (z.p->instrumentId()); i != nullptr && juce::String (i->gruppe) == "Schlagzeug") { if (l.empty()) alt = z.p->gruppe(); gleich = gleich && z.p->gruppe() == alt; l.push_back (z.p); }
         if (l.size() > 1) Verbund::koppele (l, gleich && alt > 0 ? 0 : Verbund::freieGruppe());
         else { meldung = U8 ("Dafür brauchen mindestens zwei Spuren ein Schlagzeug-Preset."); meldungZeit = 80; }
@@ -74,6 +75,7 @@ void Uebersicht::aktualisiere()
 void Uebersicht::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) { start -= juce::roundToInt (w.deltaY * 10); aktualisiere(); }
 void Uebersicht::mouseDown (const juce::MouseEvent& e)
 {
+    aktualisiere();
     if (! liste().contains (e.getPosition())) { gewaehlt.clear(); repaint(); return; }
     const int i = start + (e.y - liste().getY()) / zeilenHoehe();
     if (i < 0 || i >= (int) zeilen.size()) { gewaehlt.clear(); repaint(); return; }
