@@ -171,7 +171,7 @@ Vergleich vergleiche (const Klangbild& a, const Klangbild& b)
     {
         const auto K = (size_t) k; if (a.mittel[K] < -100 || b.mittel[K] < -100) continue;
         const float d = a.mittel[K] - b.mittel[K]; v.unterschied[K] = d; if (k < von || k > bis) continue;
-        const double tol = std::max (2.0, 0.35 * (double) (b.hoch[K] - b.tief[K])), u = std::max (0.0, std::abs ((double) d) - 0.25 * tol) / tol; s += std::exp (-0.5 * u * u); ++n;
+        const double u = std::max (0.0, std::abs ((double) d) - 1) / 4; s += std::exp (-0.5 * u * u); ++n;
     }
     v.prozent = n > 0 ? 100 * s / n : 0; return v;
 }
@@ -283,7 +283,7 @@ std::vector<Naht> naehte (const std::vector<Zelle>& z)
         double e[2] {}, b[2][8] {}, h[2] {}; int nh[2] {}, n[2] {};
         for (size_t j = 0; j < w; ++j) for (int s = 0; s < 2; ++s) { const auto& c = z[s == 0 ? i - 1 - j : i + j]; if (! c.da) continue; const double q = c.q[0] + c.q[1]; if (q < 2e-6) continue; ++n[s]; e[s] += q; for (int g = 0; g < 8; ++g) for (int x = 0; x < 9; ++x) b[s][g] += enDb (bandDb (c.band[12 + g * 9 + x])); if (c.sicher > 0.85) { h[s] += 12 * std::log2 (c.hz / 440); ++nh[s]; } }
         if (n[0] < 8 || n[1] < 8) continue;
-        const double dp = dbE (e[1] / n[1]) - dbE (e[0] / n[0]); double df = 0; for (int g = 1; g < 7; ++g) df += std::abs (dbE (b[1][g] / e[1] + 1e-9) - dbE (b[0][g] / e[0] + 1e-9)) / 6;
+        const double dp = dbE (e[1] / n[1]) - dbE (e[0] / n[0]); double df = 0; for (int g = 1; g < 7; ++g) df += std::abs (dbE (b[1][g] / e[1] + 1e-5) - dbE (b[0][g] / e[0] + 1e-5)) / 6;
         maß[i] = std::abs (dp) / 6 + df / 4; k.push_back ({ (double) i / 10, (float) dp, (float) df, nh[0] > 4 && nh[1] > 4 ? 100 * (h[1] / nh[1] - h[0] / nh[0]) : 0 });
     }
     for (auto& x : k) { const auto i = (size_t) std::lround (x.t * 10); if (maß[i] < 1.6) continue; bool g = true; for (size_t j = i - 8; j <= i + 8 && j < maß.size(); ++j) if (maß[j] > maß[i]) g = false; if (g && (r.empty() || x.t - r.back().t > 0.8)) r.push_back (x); }
@@ -320,13 +320,16 @@ Klirr klirr (const float* x, int n, double rate)
 }
 
 //== The check =================================================================
-void sucheBrummen (const std::array<float, spalten>& ruhe, double& hz, double& ueber)
+void sucheBrummen (const std::array<float, spalten>& ruhe, double laut, double& hz, double& ueber)
 {
-    hz = ueber = 0;
+    // only a real pause tells: the quietest moments have to be far below the music, else a bass note looks like hum
+    hz = ueber = 0; double q0 = 0; int n0 = 0; for (int c = (int) hzSpalte (300); c < (int) hzSpalte (8000); ++c) if (ruhe[(size_t) c] < 100) { q0 += enDb (ruhe[(size_t) c]); ++n0; }
+    std::vector<float> tief (ruhe.begin() + (int) hzSpalte (30), ruhe.begin() + (int) hzSpalte (300)); std::nth_element (tief.begin(), tief.begin() + (std::ptrdiff_t) tief.size() / 2, tief.end());
+    if (n0 < 100 || dbE (q0 / n0) > laut - 45 || tief[tief.size() / 2] > laut - 45) return;
     for (double netz : { 50.0, 60.0 })
     {
         double s = 0; int n = 0;
-        for (int h : { 1, 2, 3, 5 }) { const int c = (int) std::lround (hzSpalte (netz * h)); float q = -200; for (int k = c - 1; k <= c + 1; ++k) q = std::max (q, ruhe[(size_t) k]); std::vector<float> u; for (int k = -22; k <= 22; ++k) if (std::abs (k) > 7) u.push_back (ruhe[(size_t) (c + k)]); std::nth_element (u.begin(), u.begin() + (std::ptrdiff_t) u.size() / 2, u.end()); const double d = q - u[u.size() / 2]; if (q > -90 && q < 100 && d > 10) { s = std::max (s, d); ++n; } }
+        for (int h : { 1, 2, 3, 5 }) { const int c = (int) std::lround (hzSpalte (netz * h)); float q = -200; for (int k = c - 1; k <= c + 1; ++k) q = std::max (q, ruhe[(size_t) k]); std::vector<float> u; for (int k = -22; k <= 22; ++k) if (std::abs (k) > 7) u.push_back (ruhe[(size_t) (c + k)]); std::nth_element (u.begin(), u.begin() + (std::ptrdiff_t) u.size() / 2, u.end()); const double d = q - u[u.size() / 2]; if (q > -90 && q < laut - 20 && d > 10) { s = std::max (s, d); ++n; } }
         if (n >= 2 && s > ueber) { ueber = s; hz = netz; }
     }
 }

@@ -28,7 +28,7 @@ struct PruefDaten
     std::array<double, 8> phase {}; double stillAnfang = 0, stillEnde = 0; int bits = 0; double rate = 0;
 };
 std::vector<Hinweis> pruefe (const PruefDaten&);
-void sucheBrummen (const std::array<float, spalten>& ruhe, double& hz, double& ueber);
+void sucheBrummen (const std::array<float, spalten>& ruhe, double laut, double& hz, double& ueber);     // laut = level of the music, dBFS
 
 struct Verdeckung { double anteil = 0; std::array<float, baender> band {}; };                         // 0..1 of the common time
 Verdeckung verdeckung (const std::vector<Zelle>& a, const std::vector<Zelle>& b, size_t von, size_t bis);

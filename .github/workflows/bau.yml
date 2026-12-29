@@ -26,6 +26,7 @@ jobs:
           plugin() { cygpath -w "$(find "$PWD/build/plugins" -maxdepth 5 -name "$1.vst3" -type d | head -1)"; }
           "$(find build/tests -name SpatzelinoTests.exe | head -1)" "$(plugin 'Spatzelino Testplugin')" build/bilder
           "$(find build/tests -name LevelTests.exe | head -1)" "$(plugin 'Spatzelino Level')" build/bilder
+          "$(find build/tests -name MessTests.exe | head -1)" "$(plugin 'Spatzelino Messen')" build/bilder
       - name: VST3-Validator von Steinberg bauen
         run: |
           git clone -q --depth 1 --branch "$VST3SDK" https://github.com/steinbergmedia/vst3sdk.git ../vst3sdk

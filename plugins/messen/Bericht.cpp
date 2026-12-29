@@ -7,7 +7,7 @@ std::vector<Hinweis> MessProzessor::pruefung()
 {
     PruefDaten d; const auto z = zielbereich(); const int art = (int) zahl ("pruefArt", 0); std::array<float, spalten> ruhe;
     { const std::lock_guard sl (kern.schloss); d.w = werteAus (kern.song, 0, kern.song.size()); d.bild = klangbild (kern.song, 0, kern.song.size()); d.ereignisse = kern.ereignisse; d.gleichspannung = std::abs (kern.gleich[0]) > std::abs (kern.gleich[1]) ? kern.gleich[0] : kern.gleich[1]; d.rate = kern.rate; ruhe = kern.ruhe; double n = 0; d.phase.fill (0); for (auto& c : kern.song) if (c.da && c.band[14] + c.band[16] > 120) { for (int i = 0; i < 8; ++i) d.phase[(size_t) i] += c.phase[i] / 100.0; ++n; } for (auto& p : d.phase) p = n > 20 ? p / n : -9; }
-    sucheBrummen (ruhe, d.brummen, d.brummDb); d.ziel = z.da && art < 2 ? &z : nullptr; d.summe = art < 2; d.fertig = art == 1; d.tpGrenze = tpGrenze(); const int zi = (int) zahl ("lufsZiel", 0); d.lufsZiel = zi > 0 ? -32 + zi : 0; if (std::abs (d.gleichspannung) < 0.001) d.gleichspannung = 0; return pruefe (d);
+    sucheBrummen (ruhe, d.w.rmsLaut, d.brummen, d.brummDb); d.ziel = z.da && art < 2 ? &z : nullptr; d.summe = art < 2; d.fertig = art == 1; d.tpGrenze = tpGrenze(); const int zi = (int) zahl ("lufsZiel", 0); d.lufsZiel = zi > 0 ? -32 + zi : 0; if (std::abs (d.gleichspannung) < 0.001) d.gleichspannung = 0; return pruefe (d);
 }
 static std::vector<std::pair<juce::String, juce::String>> werteListe (MessProzessor& p)
 {

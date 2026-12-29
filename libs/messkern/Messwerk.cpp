@@ -22,7 +22,9 @@ void Spektrum::vorbereiten (double r, int st, bool ein)
         teile.push_back (std::move (t));
     };
     if (ein) baue (gross, 1, 1e6);
-    else { baue (gross, 1, 250); baue (gross / 4, 250, 2500); baue (gross / 16, 2500, 1e6); }
+    else { baue (gross, 1, 200); baue (gross / 4, 200, 1800); baue (gross / 16, 1800, 1e6); }
+    // where two lengths meet they are mixed over one and a half octaves, so that noise shows no step
+    for (size_t i = 0; i < teile.size(); ++i) { auto& t = teile[i]; t.ab = t.von; t.ende = i + 1 < teile.size() ? std::min (spalten, t.bisSp + 72) : t.bisSp; }
 }
 void Spektrum::leer() { for (auto& t : teile) { std::fill (t.ringL.begin(), t.ringL.end(), 0.0f); std::fill (t.ringR.begin(), t.ringR.end(), 0.0f); t.bis = 0; } }
 void Spektrum::transformiere (Teil& t)
@@ -61,10 +63,11 @@ double Spektrum::energie (const Teil& t, const std::vector<double>& p, double vo
     for (int k = ia + 1; k < ib; ++k) s += p[(size_t) k];
     return s * t.dichte;
 }
-void Spektrum::holeSpalten (const Teil& t, Bild& z) const
+void Spektrum::holeSpalten (Teil& t, Bild& z) const
 {
+    const Teil* davor = &t != &teile.front() ? &t - 1 : nullptr;
     const double proHz = t.fft->groesse() / rate; const int letzter = t.fft->groesse() / 2;
-    for (int c = t.von; c < t.bisSp; ++c)
+    for (int c = t.von; c < t.ende; ++c)
     {
         const double a = spalteHz (c - 0.5) * proHz, b = spalteHz (c + 0.5) * proHz; const int ka = (int) std::ceil (a), kb = std::min (letzter, (int) std::floor (b));
         // the main lobe is a parabola in dB: this reads the true height of a tone, also between two bins
@@ -74,7 +77,14 @@ void Spektrum::holeSpalten (const Teil& t, Bild& z) const
             if (k > 0 && k < letzter) { const double y0 = t.pl[(size_t) k - 1] + t.pr[(size_t) k - 1], y1 = t.pl[(size_t) k] + t.pr[(size_t) k], y2 = t.pl[(size_t) k + 1] + t.pr[(size_t) k + 1]; if (y1 > y0 && y1 > y2 && y1 * t.skala > 1e-14) { const double a0 = std::log (y0 + 1e-30), a1 = std::log (y1), a2 = std::log (y2 + 1e-30), u = 0.5 * (a0 - a2) / (a0 - 2 * a1 + a2); f = hoehe (k, u); } } }
         else { const double q = spalteHz (c) * proHz; k = std::clamp ((int) std::lround (q), 0, letzter); f = hoehe (k, q - k); }
         const double l = t.pl[(size_t) k] * f, r = t.pr[(size_t) k] * f, x = t.px[(size_t) k] * f;
-        z.ll[(size_t) c] = l * t.skala; z.rr[(size_t) c] = r * t.skala; z.lr[(size_t) c] = x * t.skala;
+        const auto C = (size_t) c; t.cl[C] = l * t.skala; t.cr[C] = r * t.skala; t.cx[C] = x * t.skala; if (c >= t.bisSp) continue;
+        z.ll[C] = t.cl[C]; z.rr[C] = t.cr[C]; z.lr[C] = t.cx[C];
+        if (davor != nullptr && c < davor->ende)
+        {
+            const double u = (double) (c - t.von + 1) / (davor->ende - t.von + 1), w = u * u * (3 - 2 * u); const auto log = [w] (double p, double q) { return std::exp (std::log (p + 1e-30) * (1 - w) + std::log (q + 1e-30) * w); };
+            z.ll[C] = log (davor->cl[C], t.cl[C]); z.rr[C] = log (davor->cr[C], t.cr[C]); const auto ko = [] (double p, double q, double y) { const double n = std::sqrt (p * q); return n > 1e-30 ? y / n : 1.0; };
+            z.lr[C] = std::sqrt (z.ll[C] * z.rr[C]) * std::clamp ((1 - w) * ko (davor->cl[C], davor->cr[C], davor->cx[C]) + w * ko (t.cl[C], t.cr[C], t.cx[C]), -1.0, 1.0);
+        }
     }
 }
 
@@ -145,7 +155,7 @@ void Messwerk::verarbeite (const Stueck& st)
             for (int i = 0; i < n; ++i)
             {
                 const double y = x[c][i], b = std::abs (y);
-                q3 += a3 * (y * y - q3); q6 += a6 * (q3 - q6); w += avu * (b - w); d += a3 * 0.1 * (y - d);
+                q3 += a3 * (y * y - q3); q6 += a6 * (q3 - q6); w += avu * (b - w); d += a3 * 0.3 * (y - d);
                 if (b > p1) p1 += an1 * (b - p1); else p1 *= ab1;
                 if (b > p2) p2 += an2 * (b - p2); else p2 *= ab2;
             }
@@ -169,7 +179,7 @@ void Messwerk::verarbeite (const Stueck& st)
             // a click: the curvature jumps far above everything in the last few milliseconds and is over at once
             const double kr = std::abs ((double) y - 3.0 * alt[c][0] + 3.0 * alt[c][1] - alt[c][2]);
             if (zeitSamples + i > (std::int64_t) (0.05 * rate) && st.pos + i > knackSperre && kr > 0.02 && kr > 25 * umgebung) { kandidat = st.pos + i; kandidatWert = (float) kr; kandidatUmgebung = umgebung; knackSperre = st.pos + i + (std::int64_t) (0.02 * rate); }
-            umgebung += (kr - umgebung) / (0.004 * rate);
+            if (kandidat < 0 || st.pos + i > kandidat + 8) umgebung += (kr - umgebung) / (0.004 * rate);       // the click itself does not count
             alt[c][2] = alt[c][1]; alt[c][1] = alt[c][0]; alt[c][0] = y;
         }
         // real attacks go on, a click is over after a few samples
@@ -193,7 +203,7 @@ void Messwerk::verarbeite (const Stueck& st)
     wt[0].ruhe(); wh[0].ruhe();
 
     // spectra
-    const auto fuerBildFertig = [&] (Spektrum& sp, const Spektrum::Teil& t)
+    const auto fuerBildFertig = [&] (Spektrum& sp, Spektrum::Teil& t)
     {
         if (! wirdGezeigt && (++bildZaehler & 3) != 0) return;                                        // window closed: a quarter is enough for the average
         Spektrum::Bild& b = zwischen; sp.holeSpalten (t, b);
@@ -216,7 +226,7 @@ void Messwerk::verarbeite (const Stueck& st)
         }
         ++bildNr;
     };
-    const auto fuerKarteFertig = [&] (const Spektrum::Teil& t)
+    const auto fuerKarteFertig = [&] (Spektrum::Teil& t)
     {
         if (gleicheAufloesung) fuerBildFertig (fuerKarte, t);
         if (&t == &fuerKarte.teile.front()) noten (t);
@@ -246,7 +256,7 @@ void Messwerk::verarbeite (const Stueck& st)
         }
     }
 
-    if (! gleicheAufloesung) fuerBild.rechne (x[0], x[1], n, [&] (const Spektrum::Teil& t) { fuerBildFertig (fuerBild, t); });
+    if (! gleicheAufloesung) fuerBild.rechne (x[0], x[1], n, [&] (Spektrum::Teil& t) { fuerBildFertig (fuerBild, t); });
 
     // levels on the grid of 100 ms
     int i = 0;

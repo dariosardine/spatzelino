@@ -44,14 +44,14 @@ public:
     virtual int brauchtRoh() const { return 0; } // samples per frame
     juce::Rectangle<float> innen() const { return getLocalBounds().toFloat().reduced (12, 10).withTrimmedTop (24); }
     void mouseDoubleClick (const juce::MouseEvent& e) override { if (e.y < 34 && gross) gross (this); }
-    std::function<void (Anzeige*)> gross; juce::String id, titel;
+    std::function<void (Anzeige*)> gross; juce::String id;
 protected:
     juce::TextButton& knopf (const juce::String& t, const char* h, std::function<void()> f);          // small button in the title row
     juce::TextButton& schalter (const char* id, const juce::String& t, const char* h, bool sonst = false);
     juce::TextButton& wahl (const char* id, juce::StringArray, const char* h, int sonst = 0);
     double z (const char* i, double sonst) const { return p.zahl (i, sonst); }
     void legeKnoepfe();
-    MessProzessor& p; const Blick& b; std::vector<std::unique_ptr<juce::TextButton>> knoepfe;
+    MessProzessor& p; const Blick& b; juce::String titel; std::vector<std::unique_ptr<juce::TextButton>> knoepfe;
 };
 
 struct AnzeigenArt { const char* id; const char* name; const char* gruppe; std::unique_ptr<Anzeige> (*baue) (MessProzessor&, Blick&); };

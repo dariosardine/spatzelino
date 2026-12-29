@@ -73,10 +73,10 @@ public:
     // hands over finished ranges of columns
     template <typename F> void rechne (const float* l, const float* r, int n, F&& fertig);
     void leer();
-    struct Teil { std::unique_ptr<Fft> fft; std::vector<double> fenster, re, im; std::vector<float> ringL, ringR; int pos = 0, bis = 0, schritt = 0, von = 0, bisSp = 0; double skala = 1, dichte = 1; std::vector<double> pl, pr, px; };
+    struct Teil { std::unique_ptr<Fft> fft; std::vector<double> fenster, re, im; std::vector<float> ringL, ringR; int pos = 0, bis = 0, schritt = 0, von = 0, bisSp = 0; double skala = 1, dichte = 1; std::vector<double> pl, pr, px; int ab = 0, ende = 0; std::array<double, spalten> cl {}, cr {}, cx {}; };
     std::vector<Teil> teile;
     double rate = 48000; int stufe = 1; bool einzeln = false;
-    void holeSpalten (const Teil&, Bild&) const;
+    void holeSpalten (Teil&, Bild&) const;
     double energie (const Teil&, const std::vector<double>& p, double von, double bis) const;        // true energy between two frequencies
 private:
     void transformiere (Teil&);

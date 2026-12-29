@@ -7,14 +7,14 @@ namespace Zeichne
 juce::String db (double v, int st, bool vz)
 {
     if (v <= -190 || ! std::isfinite (v)) return U8 ("–");
-    auto s = juce::String (std::abs (v), st).replaceCharacter ('.', ','); const bool null = s.containsOnly ("0,"); return (v < 0 && ! null ? U8 ("−") : vz && ! null ? juce::String ("+") : juce::String()) + s;
+    auto s = (st <= 0 ? juce::String (juce::roundToInt (std::abs (v))) : juce::String (std::abs (v), st)).replaceCharacter ('.', ','); const bool null = s.containsOnly ("0,"); return (v < 0 && ! null ? U8 ("−") : vz && ! null ? juce::String ("+") : juce::String()) + s;
 }
 juce::String zeit (double s, bool zehntel) { const int m = (int) (s / 60); const double r = s - m * 60; return juce::String (m) + ":" + (zehntel ? juce::String (r, 1).paddedLeft ('0', 4).replaceCharacter ('.', ',') : juce::String ((int) r).paddedLeft ('0', 2)); }
 juce::Colour hitze (float v)
 {
     static const juce::uint32 f[] = { 0xff0b0c10, 0xff1d1a3a, 0xff4b2f86, 0xff8f55b8, 0xffd884b4, 0xfff6c79a, 0xfffff6df }; v = juce::jlimit (0.0f, 0.9999f, v) * 6; const int i = (int) v; return juce::Colour (f[i]).interpolatedWith (juce::Colour (f[i + 1]), v - (float) i);
 }
-void text (G& g, const juce::String& t, R r, float gr, juce::Colour c, int w, juce::Justification j) { g.setColour (c); g.setFont (font (gr, w)); g.drawFittedText (t, r.toNearestInt(), j, juce::jmax (1, (int) (r.getHeight() / (gr * 1.15f))), 0.75f); }
+void text (G& g, const juce::String& t, R r, float gr, juce::Colour c, int w, juce::Justification j) { g.setColour (c); g.setFont (font (gr, w)); g.drawFittedText (t, r.toNearestInt(), j, juce::jmax (1, (int) (r.getHeight() / (gr * 1.1f) + 0.15f)), 0.75f); }
 void leer (G& g, R r, const juce::String& t) { text (g, t, r.reduced (12), 13, C::muted, 0, juce::Justification::centred); }
 void hzAchse (G& g, R r, double von, double bis)
 {
@@ -32,7 +32,7 @@ using namespace Zeichne;
 void Anzeige::paint (juce::Graphics& g)
 {
     card (g, getLocalBounds().toFloat().reduced (0.5f)); int rechts = 0; for (auto& k : knoepfe) if (k->isVisible()) rechts += k->getWidth() + 5;
-    text (g, titel.toUpperCase(), R (13, 9, (float) juce::jmax (40, getWidth() - rechts - 26), 18), 11.5f, C::muted, 1);
+    text (g, titel.toUpperCase().replace (U8 ("ä"), U8 ("Ä")).replace (U8 ("ö"), U8 ("Ö")).replace (U8 ("ü"), U8 ("Ü")), R (13, 9, (float) juce::jmax (40, getWidth() - rechts - 26), 18), 11.5f, C::muted, 1);
     const auto r = innen(); if (r.getWidth() > 30 && r.getHeight() > 20) { juce::Graphics::ScopedSaveState st (g); g.reduceClipRegion (getLocalBounds().reduced (2)); male (g, r); }
 }
 juce::TextButton& Anzeige::knopf (const juce::String& t, const char* h, std::function<void()> f)
@@ -52,7 +52,7 @@ juce::TextButton& Anzeige::wahl (const char* i, juce::StringArray n, const char*
 }
 void Anzeige::legeKnoepfe()
 {
-    int x = getWidth() - 9; for (auto it = knoepfe.rbegin(); it != knoepfe.rend(); ++it) { auto& k = **it; const int w = juce::jmax (30, (int) juce::GlyphArrangement::getStringWidth (font (11.0f, 1), k.getButtonText()) + 16); x -= w; k.setBounds (x, 7, w, 21); k.setVisible (x > 90 || it == knoepfe.rbegin()); x -= 5; }
+    int x = getWidth() - 9; for (auto it = knoepfe.rbegin(); it != knoepfe.rend(); ++it) { auto& k = **it; const int w = juce::jmax (30, (int) juce::GlyphArrangement::getStringWidth (font (11.0f, 1), k.getButtonText()) + 16); x -= w; k.setBounds (x, 7, w, 21); k.setVisible ((float) x > 20 + juce::GlyphArrangement::getStringWidth (font (11.5f, 1), titel.toUpperCase()) || it == knoepfe.rbegin()); x -= 5; }
 }
 
 namespace
@@ -256,7 +256,7 @@ struct Terzen : Anzeige
     void male (G& g, R r) override
     {
         auto a = r.removeFromBottom (14); const int von = 1, bis = terzen; const float bw = r.getWidth() / (float) (bis - von); const auto y = [&] (double d) { return r.getY() + r.getHeight() * juce::jlimit (0.0f, 1.0f, (float) (-d) / 70); };
-        for (int i = von; i < bis; ++i) { const float x = r.getX() + bw * (float) (i - von); const double d = dbE (b.terz[(size_t) i]), m = dbE (b.terzMax[(size_t) i]); g.setColour (C::window); g.fillRect (x + 1, r.getY(), bw - 2, r.getHeight()); g.setGradientFill ({ C::accent, 0, r.getY(), C::accent.withAlpha (0.45f), 0, r.getBottom(), false }); g.fillRect (x + 1, y (d), bw - 2, r.getBottom() - y (d)); g.setColour (C::text); g.fillRect (x + 1, y (m), bw - 2, 1.0f); if (i % 3 == 0 || bw > 34) { const double hz = terzHz (i); text (g, hz >= 1000 ? juce::String (hz / 1000, hz < 9000 && std::abs (hz / 1000 - std::round (hz / 1000)) > 0.06 ? 1 : 0).replaceCharacter ('.', ',') + "k" : juce::String (juce::roundToInt (hz)), R (x - 12, a.getY() + 1, bw + 24, 12), 9.5f, C::muted, 0, juce::Justification::centred); } }
+        for (int i = von; i < bis; ++i) { const float x = r.getX() + bw * (float) (i - von); const double d = dbE (b.terz[(size_t) i]), m = dbE (b.terzMax[(size_t) i]); g.setColour (C::window); g.fillRect (x + 1, r.getY(), bw - 2, r.getHeight()); g.setGradientFill ({ C::accent, 0, r.getY(), C::accent.withAlpha (0.45f), 0, r.getBottom(), false }); g.fillRect (x + 1, y (d), bw - 2, r.getBottom() - y (d)); g.setColour (C::text); g.fillRect (x + 1, y (m), bw - 2, 1.0f); if (i % 3 == 0 || bw > 34) { static const char* na[] = { "16", "20", "25", "31,5", "40", "50", "63", "80", "100", "125", "160", "200", "250", "315", "400", "500", "630", "800", "1k", "1,25k", "1,6k", "2k", "2,5k", "3,15k", "4k", "5k", "6,3k", "8k", "10k", "12,5k", "16k", "20k", "25k", "31,5k" }; text (g, na[i], R (x - 12, a.getY() + 1, bw + 24, 12), 9.5f, C::muted, 0, juce::Justification::centred); } }
     }
 };
 
@@ -346,12 +346,12 @@ struct Oszi : Anzeige
     Oszi (MessProzessor& pr, Blick& bl) : Anzeige (pr, bl, "Oszilloskop", "Die Schwingung selbst.\nTonhöhe: bleibt beim Grundton stehen. Takt: zeigt eine feste Länge im Takt des Songs, gut für Kick und Bass.") { wahl ("osziArt", { U8 ("Tonhöhe"), "Frei", "1/4", "1/2", "1 Takt", "2 Takte" }, "Womit das Bild stehen bleibt"); wahl ("osziQuelle", { "L und R", "Mitte", "Seite" }, "Signal"); wahl ("osziBand", { "Alles", "Unter 120 Hz", U8 ("Über 120 Hz") }, "Frequenzbereich"); schalter ("osziAuto", U8 ("Auto-Größe"), "Passt die Höhe an", true); }
     void legeAus (juce::Rectangle<int>) override { legeKnoepfe(); } int art() const { return (int) z ("osziArt", 0); }
     double laenge() const { const double be = b.bpm > 0 ? 60 / b.bpm : 0.5; switch (art()) { case 0: return b.ton.hz > 0 ? juce::jmin (0.12, 3 / b.ton.hz) : 0.03; case 1: return 0.03; case 2: return be; case 3: return be * 2; case 4: return be * b.takt; default: return be * b.takt * 2; } }
-    int brauchtRoh() const override { return juce::jmin (Messwerk::rohLaenge - 4096, (int) ((laenge() * 2 + 0.05) * b.rate)); } float gr = 1;
+    int brauchtRoh() const override { return juce::jmin (Messwerk::rohLaenge - 4096, (int) ((laenge() * 2 + 0.05) * b.rate)); } float gr = 1, alt = 0;
     void male (G& g, R r) override
     {
         g.setColour (C::line); g.fillRect (r.getX(), r.getCentreY(), r.getWidth(), 1.0f); const int n = (int) b.rohL.size(), l = juce::jmin (n - 8, (int) (laenge() * b.rate)); if (l < 16) return; const int qu = (int) z ("osziQuelle", 0), ba = (int) z ("osziBand", 0); std::array<std::vector<float>, 2> y; y[0].resize ((size_t) n); y[1].resize ((size_t) n); for (int i = 0; i < n; ++i) { const float a = b.rohL[(size_t) i], c = b.rohR[(size_t) i]; y[0][(size_t) i] = qu == 0 ? a : qu == 1 ? 0.5f * (a + c) : 0.5f * (a - c); y[1][(size_t) i] = c; }
         if (ba > 0) for (auto& s : y) { Bq f1 = tiefpass (120, b.rate), f2 = f1; for (auto& v : s) { const double t = f2 (f1 (v)); v = ba == 1 ? (float) t : v - (float) t; } }
-        int ab = n - l; if (art() < 2) { for (int i = n - l; i > juce::jmax (1, n - 2 * l - 100); --i) if (y[0][(size_t) i - 1] < 0 && y[0][(size_t) i] >= 0) { ab = i; if (art() == 1) break; int j = i; float ho = 0; while (j < juce::jmin (n, i + l / 3)) ho = juce::jmax (ho, y[0][(size_t) j++]); static float alt = 0; if (ho > alt * 0.85f) { alt = ho; break; } alt *= 0.995f; } }
+        int ab = n - l; if (art() < 2) { for (int i = n - l; i > juce::jmax (1, n - 2 * l - 100); --i) if (y[0][(size_t) i - 1] < 0 && y[0][(size_t) i] >= 0) { ab = i; if (art() == 1) break; int j = i; float ho = 0; while (j < juce::jmin (n, i + l / 3)) ho = juce::jmax (ho, y[0][(size_t) j++]); if (ho > alt * 0.85f) { alt = ho; break; } alt *= 0.995f; } }
         else if (b.ppq >= 0 && b.bpm > 0) { const double la = laenge() * b.bpm / 60, rest = std::fmod (b.ppq, la) * 60 / b.bpm * b.rate; ab = juce::jlimit (0, n - l, n - (int) rest - l); if (rest > 1 && n - (int) rest >= 0) stehend = (float) (rest / l); }
         float sp = 1e-4f; for (int i = ab; i < ab + l; ++i) sp = juce::jmax (sp, std::abs (y[0][(size_t) i]), qu == 0 ? std::abs (y[1][(size_t) i]) : 0.0f); const float zi = z ("osziAuto", 1) > 0.5 ? juce::jlimit (1.0f, 50.0f, 0.9f / sp) : 1.0f; gr += 0.2f * (zi - gr);
         for (int k = qu == 0 ? 1 : 0; k >= 0; --k) { juce::Path pf; const int w = (int) r.getWidth(); if (l < w * 2) { for (int i = 0; i < l; ++i) { const float x = r.getX() + r.getWidth() * (float) i / (float) l, yy = r.getCentreY() - r.getHeight() / 2 * juce::jlimit (-1.0f, 1.0f, y[(size_t) k][(size_t) (ab + i)] * gr); if (i == 0) pf.startNewSubPath (x, yy); else pf.lineTo (x, yy); } g.setColour (k == 0 ? C::value : C::accent); g.strokePath (pf, juce::PathStrokeType (1.6f)); } else { g.setColour ((k == 0 ? C::value : C::accent).withAlpha (0.8f)); for (int x = 0; x < w; ++x) { float lo = 9, hi = -9; for (int i = (int) ((double) x / w * l); i <= (int) ((double) (x + 1) / w * l) && i < l; ++i) { lo = juce::jmin (lo, y[(size_t) k][(size_t) (ab + i)]); hi = juce::jmax (hi, y[(size_t) k][(size_t) (ab + i)]); } const float y1 = r.getCentreY() - r.getHeight() / 2 * juce::jmin (1.0f, hi * gr), y2 = r.getCentreY() - r.getHeight() / 2 * juce::jmax (-1.0f, lo * gr); g.fillRect (r.getX() + (float) x, y1, 1.0f, juce::jmax (1.0f, y2 - y1)); } } }
