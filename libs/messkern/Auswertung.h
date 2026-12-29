@@ -13,7 +13,7 @@ std::string tonartName (const Tonart&), notenName (double hz, double a, double* 
 struct Tempo { double bpm = 0, sicher = 0, zweites = 0; };
 Tempo tempo (const std::vector<Anschlag>&, double von, double bis);
 
-struct Grenze { double hz = 0; bool steil = false; };                                                 // highest frequency with content, steil = cut off like by a filter
+struct Grenze { double hz = 0; bool steil = false, hart = false; };                                   // highest frequency with content, steil = cut off by a filter, hart = as abruptly as only MP3 and AAC do it
 Grenze grenzfrequenz (const std::array<double, spalten>& leistung, double rate);
 struct Inhalt
 {

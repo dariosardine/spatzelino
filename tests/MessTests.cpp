@@ -140,7 +140,7 @@ static juce::String wert (const std::vector<MessProzessor::Gruppe>& l, const juc
 static void allewerte()
 {
     std::cout << "\nAlle Werte\n"; const auto U = [] (const char* t) { return juce::String::fromUTF8 (t); };
-    struct F { double rate, hz, von; int kbit; }; for (auto q : { F { 44100, 16000, 0, 128 }, F { 44100, 19000, 0, 192 }, F { 48000, 20100, 0, 320 }, F { 96000, 24000, 48000, 0 }, F { 96000, 22000, 44100, 0 }, F { 192000, 48000, 96000, 0 }, F { 48000, 24000, 0, 0 }, F { 96000, 48000, 0, 0 } })
+    struct F { double rate, hz, von; int kbit; }; for (auto q : { F { 44100, 16000, 0, 128 }, F { 44100, 18500, 0, 192 }, F { 48000, 20100, 0, 320 }, F { 96000, 24000, 48000, 0 }, F { 96000, 22000, 44100, 0 }, F { 192000, 48000, 96000, 0 }, F { 48000, 24000, 0, 0 }, F { 96000, 48000, 0, 0 } })
     {
         const auto r = rauschenBis (q.rate, q.hz, (int) q.rate * 5); const auto m = miss (q.rate, 5, [&] (double t, int) { return (double) r[juce::jmin (r.size() - 1, (size_t) std::llround (t * q.rate))]; }); std::array<double, spalten> l; for (size_t i = 0; i < spalten; ++i) l[i] = m->summe.ll[i] / m->summenGewicht;
         const auto h = inhalt (m->song, m->wellen, l, q.rate); pruefe (std::abs (h.grenze.hz / q.hz - 1) < 0.03 && std::abs (h.hochgerechnetVon - q.von) < 1 && h.kbit == q.kbit && h.grenze.steil == (q.hz < q.rate / 2), juce::String (q.rate / 1000, 1) + " kHz, Inhalt bis " + juce::String (q.hz / 1000, 1) + " kHz: gefunden " + juce::String (h.grenze.hz / 1000, 2) + ", hochgerechnet von " + juce::String (h.hochgerechnetVon / 1000, 1) + ", MP3-Verdacht " + juce::String (h.kbit));

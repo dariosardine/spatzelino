@@ -75,7 +75,7 @@ Grenze grenzfrequenz (const std::array<double, spalten>& leistung, double rate)
     const auto mittel = [&l, ende] (int a, int b) { a = std::max (a, 0); b = std::min (b, ende); double s = 0; for (int c = a; c < b; ++c) s += l[(size_t) c]; return b > a ? s / (b - a) : -200.0; };
     // a cliff: at least 18 dB lower within an eighth of an octave, and nothing comes back above it
     int bei = -1; double tief = 0; for (int c = an; c < ende - 2; ++c) { const double vor = mittel (c - 9, c - 3), nach = mittel (c + 2, c + 9), d = vor - nach; if (d < 18 || d < tief) continue; double danach = -200; for (int q = c + 3; q < ende; ++q) danach = std::max (danach, l[(size_t) q]); if (danach > vor - 10) continue; tief = d; bei = c; }
-    if (bei >= 0) { const double vor = mittel (bei - 9, bei - 3), halb = vor - 6; int c = bei - 5; while (c + 1 < ende && mittel (c, c + 2) > halb) ++c; g.hz = std::min (rate / 2, spalteHz (c)); g.steil = true; return g; }
+    if (bei >= 0) { const double vor = mittel (bei - 9, bei - 3), halb = vor - 6; int c = bei - 5; while (c + 1 < ende && mittel (c, c + 2) > halb) ++c; g.hz = std::min (rate / 2, spalteHz (c)); g.steil = true; for (int q = std::max (0, bei - 10); q < std::min (ende - 4, bei + 8); ++q) g.hart = g.hart || (l[(size_t) q] > vor - 10 && l[(size_t) q] - l[(size_t) q + 4] >= 45); return g; }
     int c = ende - 1; while (c > 0 && l[(size_t) c] < hoch - 95) --c; g.hz = c >= ende - 2 ? rate / 2 : spalteHz (c); return g;       // no cliff: the highest frequency less than 95 dB below the loudest
 }
 Inhalt inhalt (const std::vector<Zelle>& z, const std::vector<Welle>& w, const std::array<double, spalten>& leistung, double rate)
@@ -87,7 +87,8 @@ Inhalt inhalt (const std::vector<Zelle>& z, const std::vector<Welle>& w, const s
     for (int k = 0; k < 5; ++k) i.anteil[k] = su > 0 && e[k] > 0 ? dbE (e[k] / su) : nichts;
     i.grenze = grenzfrequenz (l, rate);
     if (i.grenze.steil && rate > 50000) { static const double alt[] = { 44100, 48000, 88200, 96000, 176400, 192000 }; for (double a : alt) if (a < rate * 0.8 && i.grenze.hz <= a / 2 * 1.025 && i.grenze.hz > a / 2 * 0.86) { i.hochgerechnetVon = a; break; } }
-    if (i.grenze.steil && i.hochgerechnetVon == 0 && i.grenze.hz < 20700 && i.grenze.hz > 9000) i.kbit = i.grenze.hz < 16700 ? 128 : i.grenze.hz < 18200 ? 160 : i.grenze.hz < 19700 ? 192 : 320;
+    // Checked with 25 songs as MP3 (192 to 320 kbit/s), AAC (128) and lossless: a normal filter in mastering falls at most 42 dB within a twelfth of an octave, MP3 falls 50 to 75.
+    if (i.grenze.hart && ! ausKarte && i.hochgerechnetVon == 0 && i.grenze.hz < 20700 && i.grenze.hz > 9000) i.kbit = i.grenze.hz < 17000 ? 128 : i.grenze.hz < 19000 ? 192 : i.grenze.hz < 19700 ? 256 : 320;
     // silence: below -60 dBFS at the start, at the end and for at least one second in between
     size_t a = 0; while (a < w.size() && ! w[a].da) ++a; const size_t ab = a; const auto still = [&w] (size_t k) { return std::max ((int) w[k].hoch, -(int) w[k].tief) <= 33; }; while (a < w.size() && w[a].da && still (a)) ++a;
     size_t b = w.size(); while (b > a && ! w[b - 1].da) --b; const size_t bis = b; while (b > a && w[b - 1].da && still (b - 1)) --b;
