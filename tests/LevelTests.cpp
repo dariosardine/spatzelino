@@ -203,6 +203,8 @@ static void bedienung()
 #include "LevelKurve.inc"
 #include "LevelVerbund.inc"
 #include "LevelExtras.inc"
+#include <thread>
+#include "LevelDruck.inc"
 
 static void leistung()
 {
@@ -252,7 +254,8 @@ static void echt (const juce::String& pfad)
 int main (int n, char** v)
 {
     juce::ScopedJuceInitialiser_GUI init;
-    bitgenau<float> ("32 Bit"); bitgenau<double> ("64 Bit"); messung(); musik(); check(); bedienung(); kurve(); bassUndTon(); vorlagen(); verbund(); extras(); leistung();
+    if (n == 3 && juce::String (v[1]) == "druck") { druck (juce::String (v[2]).getIntValue()); return fehler; }
+    bitgenau<float> ("32 Bit"); bitgenau<double> ("64 Bit"); messung(); musik(); check(); bedienung(); kurve(); bassUndTon(); vorlagen(); verbund(); extras(); druck (4); leistung();
     if (n > 1) echt (juce::String::fromUTF8 (v[1]));
     if (n > 2) bilder (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String::fromUTF8 (v[2])));
     std::cout << geprueft << " Pruefungen, " << fehler << " Fehler" << std::endl;
