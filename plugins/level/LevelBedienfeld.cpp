@@ -31,7 +31,7 @@ LevelBedienfeld::LevelBedienfeld (LevelProzessor& pr) : AudioProcessorEditor (pr
     baue (staerke, "staerke", "Stärke", "Wie viel vom Unterschied außerhalb der Spanne ausgeglichen wird.");
     baue (weich, "weich", "Weich", "Weicher Übergang: Der Ride setzt an der Grenze der Spanne sanft ein.");
     baue (dynamik, "dynamik", "Songdynamik", "Wie viel vom Unterschied zwischen Strophe und Refrain erhalten bleibt. 100 % heißt: Der Ride gleicht nur innerhalb eines Teils aus.");
-    baue (hoch, "hoch", "Anheben max.", "So viel wird eine leise Stelle höchstens angehoben.");
+    baue (hoch, "hoch", "Anheben max.", "So viel wird eine leise Stelle höchstens angehoben. Dazu kommt der Ausgleich: Er bringt die ganze Spur zurück auf ihr Ziel, weil der Ride die lautesten Stellen senkt.");
     baue (runter, "runter", "Absenken max.", "So viel wird eine laute Stelle höchstens abgesenkt.");
     baue (zeitebene, "zeitebene", "Zeitebene", "Was als Einheit gilt. Um 0,4 s: Wort. Um 1,5 s: Phrase. Um 4 s: Zeile.");
     baue (schutz, "schutz", "Schutz", "Schutz-Schwelle: Was nach dem Gain leiser ist, wird nie angehoben. So bleiben Rauschen und Übersprechen unten.");
@@ -426,6 +426,7 @@ void LevelBedienfeld::zeichne (juce::Graphics& g)
             }
             else { g.setColour (C::muted); g.drawFittedText (leiste.kurve() == nullptr ? U8 ("Zeigt nach dem Lernen, wie stark dein Kompressor schwanken wird.") : U8 ("Der Kompressor würde nichts tun: alles liegt unter dem Threshold."), x, 640, 176, 60, juce::Justification::topLeft, 4); }
             rideAnGrenze (g, x);
+            if (const auto* k = leiste.kurve(); k != nullptr && rideAktiv() && std::abs (k->ausgleich) > 0.05) { g.setColour (C::muted); g.setFont (font (12.5f)); g.drawText (U8 ("Ausgleich ") + db (k->ausgleich, true) + " dB", gx, 584, kRechts.getWidth() - 28, 16, juce::Justification::centredRight); }
         }
         if (tab == 1)
         {

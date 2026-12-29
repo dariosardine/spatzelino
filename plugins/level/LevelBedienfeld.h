@@ -48,6 +48,7 @@ private:
     void zeichneMarken (juce::Graphics&);
     bool rideAnGrenze (juce::Graphics&, int);
     juce::String einheit() const;
+    bool rideAktiv() const { return p.wert ("ride") > 0.5 && ! p.bearbeitung()->gewollt; }
 
     LevelProzessor& p;
     Inhalt inhalt { *this };

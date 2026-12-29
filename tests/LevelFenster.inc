@@ -32,3 +32,14 @@ static void fenster()
     // no scale loses the layout, no picture is empty
     for (float m : { 0.6f, 1.0f, 2.0f }) { p.fensterMass = m; e.reset (p.createEditor()); warte (60); pruefe (e->getWidth() > 600 && std::abs ((double) e->getWidth() / e->getHeight() - 1120.0 / 772) < 0.01, "~Fenster in Groesse " + juce::String (m, 1)); }
 }
+
+// Sound version 1: the curve of a fixed signal. If this fails, old projects would sound different:
+// raise klangversion and keep the old calculation, never just change the numbers here.
+static void klangversionEins()
+{
+    LevelProzessor p; setze (p, "ride", 1); setze (p, "spanne", 4); setze (p, "atmer", -12); lerne (p, gesangTest, 28); p.wendeAn();
+    juce::String s; for (auto& e : p.fahrt()->einheiten) s << juce::String (e.von, 2) << ":" << juce::String (std::round (e.ride * 20) / 20, 2) << " ";
+    s << "| "; for (auto& k : p.fahrt()->pausen) s << juce::String (k.t, 2) << ":" << juce::String (k.w, 1) << " ";
+    static const char* soll = "2.00:5.50 3.50:11.80 4.90:5.80 9.00:-0.20 10.50:5.60 11.80:11.80 13.30:5.55 20.00:5.20 21.80:4.10 23.30:11.80 24.80:4.85 | 0.00:0.0 1.95:0.0 1.96:1.0 6.17:1.0 6.37:0.0 8.34:0.0 8.35:1.0 14.57:1.0 14.77:0.0 19.34:0.0 19.35:1.0 26.17:1.0 26.37:0.0 27.99:0.0 28.00:1.0";
+    pruefe (s.trim() == soll, "Klangversion 1 unveraendert"); if (s.trim() != soll) std::cout << s << std::endl;
+}
