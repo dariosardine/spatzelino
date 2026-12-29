@@ -33,7 +33,7 @@ Faderschaetzung schaetzeFader (const std::vector<Zelle>& summe, const std::vecto
 {
     Faderschaetzung r; const size_t n = spuren.size(); r.db.assign (n, 0); r.sicher.assign (n, false); if (n == 0 || n > 64) return r;
     constexpr int breit = 4, gr = baender / breit; constexpr size_t lang = 5; const auto& en = energien();
-    std::vector<double> A (n * n, 0), B (n, 0); double yy = 0; size_t zeilen = 0; std::vector<std::vector<double>> X; std::vector<double> Y; std::vector<bool> nahe;                // nahe = within 30 dB of the loudest range of its moment
+    std::vector<double> A (n * n, 0), B (n, 0); double yy = 0; size_t zeilen = 0; std::vector<std::vector<double>> X; std::vector<double> Y; std::vector<bool> nahe; std::vector<int> ort;                // nahe = within 30 dB of the loudest range of its moment
     size_t ende = songEnde (summe); const size_t schritt = std::max<size_t> (lang, ende / 500 + 1);          // at most 500 moments
     for (size_t i = 0; i + lang <= ende; i += schritt)
     {
@@ -45,7 +45,7 @@ Faderschaetzung schaetzeFader (const std::vector<Zelle>& summe, const std::vecto
         for (int b = 0; b < gr; ++b)
         {   // every range counts by its relative error, ranges 50 dB below the loudest not at all
             const double q = y[(size_t) b]; if (q < laut * 1e-5) continue; const double g = 1 / (q + laut * 1e-3); std::vector<double> z (n); for (size_t s = 0; s < n; ++s) z[s] = x[s][(size_t) b] * g; const double v = q * g;
-            for (size_t s = 0; s < n; ++s) { B[s] += z[s] * v; for (size_t t = 0; t <= s; ++t) A[s * n + t] += z[s] * z[t]; } yy += v * v; ++zeilen; X.push_back (std::move (z)); Y.push_back (v); nahe.push_back (q > laut * 1e-3);
+            for (size_t s = 0; s < n; ++s) { B[s] += z[s] * v; for (size_t t = 0; t <= s; ++t) A[s * n + t] += z[s] * z[t]; } yy += v * v; ++zeilen; X.push_back (std::move (z)); Y.push_back (v); nahe.push_back (q > laut * 1e-3); ort.push_back (b);
         }
     }
     if (zeilen < 200 || yy <= 0) return r;
@@ -66,10 +66,14 @@ Faderschaetzung schaetzeFader (const std::vector<Zelle>& summe, const std::vecto
         if (A[s * n + s] < 1e-12 || g[s] < 1e-8) { r.db[s] = nichts; continue; }
         r.db[s] = dbE (g[s]);
         const double eigen = eigenanteil (A, n, s);          // how much of this track cannot be built from the others?
-        // it is certain where this track leads: there the sum has to come out right, even if other tracks are missing
-        std::vector<double> f; for (size_t i = 0; i < X.size(); ++i) { double v = 0; for (size_t t = 0; t < n; ++t) v += g[t] * X[i][t]; if (nahe[i] && g[s] * X[i][s] > 0.5 * v) f.push_back (std::abs (Y[i] - v) / std::max (1e-9, std::max (Y[i], v))); }
+        // It is certain where this track leads: there the same gain has to come out in every range and moment. Several microphones
+        // on one drum fail here, because their waves add up and do not only add their energies.
+        std::vector<std::pair<double, int>> f; for (size_t i = 0; i < X.size(); ++i) { double v = 0; for (size_t t = 0; t < n; ++t) v += g[t] * X[i][t]; const double x = g[s] * X[i][s]; if (nahe[i] && x > 0.5 * v) f.push_back ({ dbE (std::max (1e-3, (Y[i] - v + x) / x)), ort[i] }); }
         if (f.size() < 15 || eigen < 0.2) continue;
-        std::nth_element (f.begin(), f.begin() + (std::ptrdiff_t) f.size() / 2, f.end()); r.sicher[s] = f[f.size() / 2] < 0.4;
+        const auto quantil = [] (std::vector<double> q, double p) { const auto k = (size_t) (p * (double) (q.size() - 1)); std::nth_element (q.begin(), q.begin() + (std::ptrdiff_t) k, q.end()); return q[k]; };
+        std::vector<double> alle; std::array<std::vector<double>, gr> je; for (auto& [d, b] : f) { alle.push_back (d); je[(size_t) b].push_back (d); }
+        double lo = 1e9, hi = -1e9; int n2 = 0; for (auto& q : je) if (q.size() * 12 >= f.size() && q.size() >= 5) { const double m = quantil (q, 0.5); lo = std::min (lo, m); hi = std::max (hi, m); ++n2; }
+        const double breite = quantil (alle, 0.75) - quantil (alle, 0.25); r.sicher[s] = std::abs (quantil (alle, 0.5)) < 1 && breite < 2.5 && n2 >= 3 && hi - lo < 2.5; if (r.sicher[s]) r.db[s] += quantil (alle, 0.5);
     }
     return r;
 }
@@ -108,7 +112,8 @@ static double puls (const std::vector<Anschlag>& l, size_t a, size_t b, double b
 Tempoverlauf tempoVerlauf (const std::vector<Anschlag>& alle)
 {
     Tempoverlauf r; std::vector<Anschlag> l = alle; std::sort (l.begin(), l.end(), [] (auto& a, auto& b) { return a.t < b.t; }); const auto t0 = tempo (l, 0, 1e9); if (t0.bpm <= 0 || l.size() < 24) return r;
-    const double anfang = l.front().t, ende = l.back().t, breit = 6; if (ende - anfang < 12) return r;
+    const double anfang = l.front().t, ende = l.back().t, breit = std::clamp (12 * (ende - anfang) / (double) l.size(), 6.0, 12.0);       // about twelve attacks per window
+     if (ende - anfang < 12) return r;
     const double hop = std::max (1.0, (ende - anfang) / 400);
     constexpr int n = 161; const auto bpm = [&t0] (int k) { return t0.bpm * std::pow (1.0025, k - 80); };                      // +- 22 %
     std::vector<double> zeit; std::vector<std::vector<float>> wert; std::vector<int> zahl;
@@ -124,16 +129,18 @@ Tempoverlauf tempoVerlauf (const std::vector<Anschlag>& alle)
     std::vector<int> weg (zeit.size()); weg.back() = (int) (std::max_element (s.begin(), s.end()) - s.begin()); for (size_t i = zeit.size() - 1; i > 0; --i) weg[i - 1] = her[i][(size_t) weg[i]];
     for (size_t i = 0; i < zeit.size(); ++i)
     {
-        const int k = weg[i]; const auto& v = wert[i]; if (zahl[i] < 6 || v[(size_t) k] < 0.35) continue; double u = 0; if (k > 0 && k < n - 1) { const double x = v[(size_t) k - 1], y = v[(size_t) k], z = v[(size_t) k + 1], d = x - 2 * y + z; if (d < 0) u = std::clamp (0.5 * (x - z) / d, -1.0, 1.0); }
+        const int k = weg[i]; const auto& v = wert[i]; if (zahl[i] < 6 || v[(size_t) k] < 0.35 || v[(size_t) k] < 2.4 / std::sqrt ((double) zahl[i])) continue;
+        double u = 0; if (k > 0 && k < n - 1) { const double x = v[(size_t) k - 1], y = v[(size_t) k], z = v[(size_t) k + 1], d = x - 2 * y + z; if (d < 0) u = std::clamp (0.5 * (x - z) / d, -1.0, 1.0); }
         r.punkte.push_back ({ zeit[i], t0.bpm * std::pow (1.0025, k + u - 80) });
     }
-    if (r.punkte.size() < 4) { r.punkte.clear(); return r; }
+    if (r.punkte.size() < 4 || r.punkte.size() * 2 < (size_t) std::count_if (zahl.begin(), zahl.end(), [] (int q) { return q >= 6; })) { r.punkte.clear(); return r; }       // no steady beat, so no claim
     std::vector<double> m; for (auto& p : r.punkte) m.push_back (p.second); std::sort (m.begin(), m.end()); r.mitte = m[m.size() / 2]; double c = 0, sx = 0, sy = 0, sxx = 0, sxy = 0; for (auto& p : r.punkte) { c += (p.second - r.mitte) * (p.second - r.mitte); sx += p.first; sy += p.second; sxx += p.first * p.first; sxy += p.first * p.second; }
     const double z = (double) r.punkte.size(); r.streuung = std::sqrt (c / z); if (const double d = z * sxx - sx * sx; d > 1e-9) r.drift = 60 * (z * sxy - sx * sy) / d;
     // a jump: before and after steady, in between more than 1.5 percent
     const auto mittel = [&r] (double a, double b, double& sp) { double x = 0, lo = 1e9, hi = 0; int k = 0; for (auto& p : r.punkte) if (p.first >= a && p.first < b) { x += p.second; lo = std::min (lo, p.second); hi = std::max (hi, p.second); ++k; } sp = hi - lo; return k >= 2 ? x / k : 0.0; };
     std::vector<std::pair<double, double>> k; for (double t = anfang + 6; t < ende - 6; t += 0.5) { double s1, s2; const double a = mittel (t - 7, t - breit / 2 + 0.01, s1), b = mittel (t + breit / 2 - 0.01, t + 7, s2); if (a > 0 && b > 0 && std::abs (b / a - 1) > 0.015 && s1 < 0.008 * a && s2 < 0.008 * b) k.push_back ({ t, b - a }); }
     for (size_t i = 0; i < k.size();) { size_t j = i; while (j + 1 < k.size() && k[j + 1].first - k[j].first < 1.1) ++j; r.spruenge.push_back (k[(i + j) / 2]); i = j + 1; }
+    if ((double) r.spruenge.size() > 1 + (ende - anfang) / 80) return {};         // so many jumps are no music but a wrong track
     return r;
 }
 Nahttempo tempoAnNaht (const std::vector<Anschlag>& l, double t, double bpm)

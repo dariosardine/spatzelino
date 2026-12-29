@@ -330,17 +330,22 @@ Raster gegenRaster (const std::vector<Anschlag>& a, int proViertel)
 }
 std::vector<Naht> naehte (const std::vector<Zelle>& z)
 {
-    // compares one second before with one second after every point: level, colour and pitch must jump together and stay there
-    std::vector<Naht> r; const size_t w = 10; if (z.size() < 3 * w) return r; std::vector<Naht> k; std::vector<double> maß (z.size(), 0);
-    for (size_t i = w; i + w < z.size(); ++i)
+    // Level or colour change within a moment and stay changed for three seconds. The place comes from one second on both sides.
+    // Compared with the usual changes of the same track, because a singing voice changes all the time.
+    const auto vergleich = [&z] (size_t i, size_t w, size_t mindestens, Naht& n)
     {
-        double e[2] {}, b[2][8] {}, h[2] {}; int nh[2] {}, n[2] {};
-        for (size_t j = 0; j < w; ++j) for (int s = 0; s < 2; ++s) { const auto& c = z[s == 0 ? i - 1 - j : i + j]; if (! c.da) continue; const double q = c.q[0] + c.q[1]; if (q < 2e-6) continue; ++n[s]; e[s] += q; for (int g = 0; g < 8; ++g) for (int x = 0; x < 9; ++x) b[s][g] += enDb (bandDb (c.band[12 + g * 9 + x])); if (c.sicher > 0.85) { h[s] += 12 * std::log2 (c.hz / 440); ++nh[s]; } }
-        if (n[0] < 8 || n[1] < 8) continue;
-        const double dp = dbE (e[1] / n[1]) - dbE (e[0] / n[0]); double df = 0; for (int g = 1; g < 7; ++g) df += std::abs (dbE (b[1][g] / e[1] + 1e-5) - dbE (b[0][g] / e[0] + 1e-5)) / 6;
-        maß[i] = std::abs (dp) / 6 + df / 4; k.push_back ({ (double) i / 10, (float) dp, (float) df, nh[0] > 4 && nh[1] > 4 ? 100 * (h[1] / nh[1] - h[0] / nh[0]) : 0 });
-    }
-    for (auto& x : k) { const auto i = (size_t) std::lround (x.t * 10); if (maß[i] < 1.6) continue; bool g = true; for (size_t j = i - 8; j <= i + 8 && j < maß.size(); ++j) if (maß[j] > maß[i]) g = false; if (g && (r.empty() || x.t - r.back().t > 0.8)) r.push_back (x); }
+        double e[2] {}, b[2][8] {}, h[2] {}; int nh[2] {}; size_t k[2] {};
+        for (size_t j = 0; j < w; ++j) for (int s = 0; s < 2; ++s) { if (s == 0 ? i < j + 1 : i + j >= z.size()) continue; const auto& c = z[s == 0 ? i - 1 - j : i + j]; if (! c.da) continue; const double q = c.q[0] + c.q[1]; if (q < 2e-6) continue; ++k[s]; e[s] += q; for (int g = 0; g < 8; ++g) for (int x = 0; x < 9; ++x) b[s][g] += enDb (bandDb (c.band[12 + g * 9 + x])); if (c.sicher > 0.85) { h[s] += 12 * std::log2 (c.hz / 440); ++nh[s]; } }
+        if (k[0] < mindestens || k[1] < mindestens) return -1.0;
+        const double dp = dbE (e[1] / (double) k[1]) - dbE (e[0] / (double) k[0]); double df = 0; for (int g = 1; g < 7; ++g) df += std::abs (dbE (b[1][g] / e[1] + 1e-5) - dbE (b[0][g] / e[0] + 1e-5)) / 6;
+        n = { (double) i / 10, (float) dp, (float) df, nh[0] > 4 && nh[1] > 4 ? 100 * (h[1] / nh[1] - h[0] / nh[0]) : 0 }; return std::abs (dp) / 6 + df / 4;
+    };
+    std::vector<Naht> r; if (z.size() < 50) return r; std::vector<double> kurz (z.size(), -1), lang = kurz; std::vector<Naht> nk (z.size()), nl = nk;
+    for (size_t i = 10; i + 10 < z.size(); ++i) { kurz[i] = vergleich (i, 10, 8, nk[i]); if (kurz[i] >= 0) lang[i] = vergleich (i, 30, 15, nl[i]); }
+    std::vector<double> gipfel; std::vector<size_t> bei; for (size_t i = 10; i + 10 < z.size(); ++i) { if (kurz[i] < 0) continue; bool g = true; for (size_t j = i - 8; j <= i + 8 && j < z.size(); ++j) g = g && kurz[j] <= kurz[i]; if (g) { bei.push_back (i); gipfel.push_back (kurz[i]); } }
+    if (bei.empty()) return r;
+    std::nth_element (gipfel.begin(), gipfel.begin() + (std::ptrdiff_t) gipfel.size() / 2, gipfel.end()); const double ueblich = gipfel[gipfel.size() / 2], grenze = std::max (1.6, gipfel.size() >= 8 ? 1.8 * ueblich : 0.0);
+    for (size_t i : bei) if (kurz[i] >= grenze && lang[i] >= 1.1 && lang[i] >= 0.45 * kurz[i] && (r.empty() || (double) i / 10 - r.back().t > 0.8)) { auto n = nl[i]; if (nk[i].cent != 0) n.cent = nk[i].cent; r.push_back (n); }
     return r;
 }
 Ausklang ausklang (const std::vector<Welle>& w)

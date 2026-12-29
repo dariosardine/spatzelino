@@ -86,3 +86,14 @@ Gefunden und behoben: Referenzen und Mixstände verloren beim Laden ihr Spektrum
 | Dateien laden | MP3, FLAC und WAV über Windows |
 | Referenz anhören, Mixstand, Bericht, zweites Fenster, Kettenvergleich | laufen; zwei Instanzen hintereinander zeigen 0,0 dB und 0 Samples Unterschied |
 | MP3-Verdacht | 99 von 104 MP3-Dateien erkannt, 2 von 70 verlustfreien Songs fälschlich |
+
+### Nachtrag 29.12.2026 abends: Rollen, Fader, Takt, Songkarte, AAC
+
+240 eigene Prüfungen, 0 Fehler. Dazu an echten Spuren (Kopien, nichts davon im Repo):
+
+| Prüfung | Ergebnis |
+|---|---|
+| Fader aus dem Klang, 10 Zufallsmischungen aus einem echten Song, teils mit Kompression, teils mit fehlenden Spuren | 23 von 93 Werten als sicher gezeigt, alle 23 auf 1,3 dB richtig |
+| Dasselbe mit einer Live-Aufnahme voller Übersprechen (6 Mischungen) | 10 von 98 als sicher gezeigt, 8 davon richtig, 2 bis 7,5 dB daneben, beide bei fehlenden Spuren |
+| Tempoverlauf | überall 128,0 BPM, wo er etwas zeigt; bei Gesang und Bandaufnahme meist leer |
+| Schnitte | auf 25 Einzelspuren des Songs höchstens 3 Meldungen je Spur, vorher bis 73 |
