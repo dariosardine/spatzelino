@@ -89,7 +89,7 @@ Gefunden und behoben: Referenzen und Mixstände verloren beim Laden ihr Spektrum
 
 ### Nachtrag 29.12.2026 abends: Rollen, Fader, Takt, Songkarte, AAC
 
-240 eigene Prüfungen, 0 Fehler. Dazu an echten Spuren (Kopien, nichts davon im Repo):
+Unter Windows 243, lokal 240 eigene Prüfungen, 0 Fehler. In Cubase 15 mit fünf echten Spuren: Fader +4, +3, −8, +6 und −2 dB (Mono-Spur, wird durch die Pan-Regel −5) auf 0,1 dB genau erkannt, Laden und Speichern geprüft, AAC-Probe läuft. Dazu an echten Spuren (Kopien, nichts davon im Repo):
 
 | Prüfung | Ergebnis |
 |---|---|
