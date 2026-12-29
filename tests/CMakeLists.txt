@@ -17,3 +17,4 @@ target_sources(Labor PRIVATE ../werkzeuge/Labor.cpp ../plugins/level/LevelProzes
 target_include_directories(Labor PRIVATE ../plugins/level)
 target_compile_definitions(Labor PRIVATE SPATZELINO_TEST=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries(Labor PRIVATE spatzelino_basis juce::juce_audio_formats juce::juce_recommended_config_flags)
+set_target_properties(Labor PROPERTIES EXCLUDE_FROM_ALL ON EXCLUDE_FROM_DEFAULT_BUILD ON)     # only for measuring by hand
