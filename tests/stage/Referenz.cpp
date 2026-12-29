@@ -119,6 +119,23 @@ int REFERENZ_MAIN (int, char**);
 int REFERENZ_MAIN (int n, char** a)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (n >= 3 && juce::String (a[1]) == "werte")       // werte <state files>: every stored value must be there after loading
+    {
+        int falsch = 0, zahl = 0;
+        for (int i = 2; i < n; ++i)
+        {
+            juce::MemoryBlock m; juce::File::getCurrentWorkingDirectory().getChildFile (a[i]).loadFileAsData (m);
+            const auto x = juce::AudioProcessor::getXmlFromBinary (m.getData(), (int) m.getSize());
+            if (x == nullptr) { std::printf ("FAIL %s: kein Zustand\n", a[i]); ++falsch; continue; }
+            P p; p.setStateInformation (m.getData(), (int) m.getSize());
+            for (auto* c : x->getChildWithTagNameIterator ("PARAM"))
+            {
+                ++zahl; auto* w = p.apvts.getRawParameterValue (c->getStringAttribute ("id"));
+                if (w == nullptr || std::abs (w->load() - (float) c->getDoubleAttribute ("value")) > 1e-4f) { std::printf ("FAIL %s: %s\n", a[i], c->getStringAttribute ("id").toRawUTF8()); ++falsch; }
+            }
+        }
+        std::printf ("%d Werte geprueft, %d falsch\n", zahl, falsch); return falsch ? 1 : 0;
+    }
     const bool laden = n == 4 && juce::String (a[1]) == "laden";      // laden <old folder> <new folder>
     if (n == 2 || laden)
     {

@@ -2642,17 +2642,21 @@ void SpatzelinoStageEditor::setupKnob (Knob& k, const char* id, const juce::Stri
     k.label.setMinimumHorizontalScale (0.6f);
     addAndMakeVisible (k.label);
     k.att = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, id, k.slider);
-    k.slider.setTextValueSuffix (suffix);
+    const juce::String pid (id);
+    const bool kannAus = pid == "level" || (pid.startsWith ("send") && pid.length() == 5);   // lowest position = off
+    if (! kannAus) k.slider.setTextValueSuffix (suffix);
     k.slider.setDoubleClickReturnValue (true, resetValue);
     // German number format (decimal comma); typing accepts comma or point
     auto* sl = &k.slider;
-    k.slider.textFromValueFunction = [sl] (double v)
+    k.slider.textFromValueFunction = [sl, kannAus, suffix] (double v)
     {
+        if (kannAus) return v <= sl->getMinimum() + 0.05 ? juce::String ("Aus") : juce::String (v, 1).replaceCharacter ('.', ',') + suffix;
         const int dec = sl->getNumDecimalPlacesToDisplay();
         return (dec > 0 ? juce::String (v, dec) : juce::String (juce::roundToInt (v))).replaceCharacter ('.', ',');
     };
-    k.slider.valueFromTextFunction = [] (const juce::String& t)
+    k.slider.valueFromTextFunction = [sl] (const juce::String& t)
     {
+        if (t.trim().equalsIgnoreCase ("aus")) return sl->getMinimum();
         return t.replaceCharacter (',', '.').retainCharacters ("-0123456789.").getDoubleValue();
     };
     k.slider.updateText();
@@ -2739,9 +2743,9 @@ void SpatzelinoStageEditor::setupGroupPage()
         sl->setRange (lo, hi, 0.1);
         sl->setSkewFactorFromMidPoint (lo < -60.0 ? -12.0 : -6.0);
         sl->setDoubleClickReturnValue (true, 0.0);
-        sl->setTextValueSuffix (" dB");
-        sl->textFromValueFunction = [lo] (double v) { return v <= lo + 0.05 && lo < -60.0 ? juce::String ("Aus") : num (v, 1); };
-        sl->valueFromTextFunction = [] (const juce::String& t) { return t.replaceCharacter (',', '.').retainCharacters ("-0123456789.").getDoubleValue(); };
+        sl->textFromValueFunction = [lo] (double v) { return v <= lo + 0.05 && lo < -60.0 ? juce::String ("Aus") : num (v, 1) + " dB"; };
+        sl->valueFromTextFunction = [lo] (const juce::String& t) { return t.trim().equalsIgnoreCase ("aus") ? lo : t.replaceCharacter (',', '.').retainCharacters ("-0123456789.").getDoubleValue(); };
+        sl->updateText();
         sl->setColour (juce::Slider::rotarySliderFillColourId, accent);
         sl->setColour (juce::Slider::textBoxOutlineColourId, stageLines);
         sl->setTitle (T (name));

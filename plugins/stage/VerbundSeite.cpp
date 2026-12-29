@@ -25,7 +25,9 @@ VerbundSeite::VerbundSeite (SpatzelinoStageProcessor& p) : proc (p)
     mitte.setTextBoxStyle (juce::Slider::TextBoxRight, false, 62, 20);
     mitte.setRange (-24.0, 6.0, 0.1);
     mitte.setDoubleClickReturnValue (true, 0.0);
-    mitte.setTextValueSuffix (" dB");
+    mitte.textFromValueFunction = [] (double v) { return zahl (v) + " dB"; };
+    mitte.valueFromTextFunction = [] (const juce::String& t) { return t.replaceCharacter (',', '.').replaceCharacters (juce::String::fromUTF8 ("−"), "-").retainCharacters ("-0123456789.").getDoubleValue(); };
+    mitte.updateText();
     mitte.setTooltip (T ("Pegel des mittleren Hauptmikrofons gegen links und rechts. Weniger Mitte = breiter und weiter weg."));
     mitte.setMouseClickGrabsKeyboardFocus (false);
     addAndMakeVisible (mitte);
