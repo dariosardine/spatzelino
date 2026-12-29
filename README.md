@@ -2,6 +2,8 @@
 
 Gemeinsames Projekt aller Spatzelino-Plugins (D∆RIO). Ein Projekt, viele VST3-Plugins, ein gemeinsames Fundament.
 
+Stand Dezember 2026: Level (Pegel einrichten) und Messen (Analyse) sind gebaut, weitere folgen. Gemacht für Cubase unter Windows.
+
 | Ordner | Inhalt |
 |---|---|
 | `libs/fundament` | Verzeichnis aller Instanzen (gemeinsamer Speicher), Daten vom Host |
