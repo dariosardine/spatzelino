@@ -24,3 +24,18 @@ target_sources(MessTests PRIVATE MessTests.cpp ${SPATZELINO_MESSEN})
 target_include_directories(MessTests PRIVATE ../plugins/messen)
 target_compile_definitions(MessTests PRIVATE SPATZELINO_TEST=1 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries(MessTests PRIVATE spatzelino_basis juce::juce_audio_formats juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+# Stage: own tests, screenshots, comparison with the version of 10.11.2026
+juce_add_console_app(StageTests PRODUCT_NAME "StageTests")
+target_sources(StageTests PRIVATE stage/Haupt.cpp stage/DspTests.cpp stage/Snapshot.cpp stage/Referenz.cpp ${SPATZELINO_STAGE})
+target_include_directories(StageTests PRIVATE ../plugins/stage stage)
+target_compile_definitions(StageTests PRIVATE SPATZELINO_TEST=1 REFERENZ_MAIN=stageReferenz JUCE_PLUGINHOST_VST3=1 JucePlugin_Name="Spatzelino Stage" JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(StageTests PRIVATE spatzelino_basis juce::juce_audio_formats juce::juce_osc juce::juce_recommended_config_flags)
+
+# parts without JUCE
+find_package(Threads REQUIRED)
+foreach(n Faltung Raumklang)
+    add_executable(${n}Tests ${n}Tests.cpp ../libs/klangkern/${n}.cpp)
+    target_include_directories(${n}Tests PRIVATE ../libs/klangkern ../libs)
+    target_link_libraries(${n}Tests PRIVATE Threads::Threads)
+endforeach()

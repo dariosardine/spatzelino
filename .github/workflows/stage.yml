@@ -1,0 +1,64 @@
+name: Stage schnell
+on:
+  push:
+    branches: [familie, 'familie-**']
+    paths: ['plugins/stage/**', 'tests/stage/**', 'libs/**', '.github/workflows/stage.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  VST3SDK: v3.8.1_build_84
+  PLUGINVAL: v1.0.4
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Einrichten
+        run: cmake -B build -A x64 -DSPATZELINO_TESTS=ON
+      - name: Bauen
+        run: cmake --build build --config Release --parallel --target SpatzelinoStage_VST3 StageTests FaltungTests RaumklangTests
+      - name: Eigene Tests
+        run: |
+          t() { find build/tests -name "$1.exe" | head -1; }
+          "$(t FaltungTests)"
+          "$(t RaumklangTests)"
+          "$(t StageTests)"
+          "$(t StageTests)" bilder build/bilder
+      - name: VST3-Validator von Steinberg bauen
+        run: |
+          git clone -q --depth 1 --branch "$VST3SDK" https://github.com/steinbergmedia/vst3sdk.git ../vst3sdk
+          cd ../vst3sdk
+          git submodule update -q --init --depth 1 base cmake pluginterfaces public.sdk
+          cmake -B build -A x64 -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF -DSMTG_CREATE_PLUGIN_LINK=OFF
+          cmake --build build --config Release --target validator --parallel
+      - name: VST3-Validator
+        run: |
+          V="$(find ../vst3sdk/build -name validator.exe | head -1)"
+          find build/plugins -maxdepth 5 -name '*.vst3' -type d -print0 | while IFS= read -r -d '' p; do echo "== $p"; "$V" -e "$(cygpath -w "$PWD/$p")" || exit 1; done
+      - name: pluginval, strengste Stufe
+        if: ${{ !cancelled() }}
+        run: |
+          curl -sSfL -o pv.zip "https://github.com/Tracktion/pluginval/releases/download/$PLUGINVAL/pluginval_Windows.zip"
+          mkdir pv && (cd pv && cmake -E tar xf ../pv.zip)
+          find build/plugins -maxdepth 5 -name '*.vst3' -type d -print0 | while IFS= read -r -d '' p; do echo "== $p"; pv/pluginval.exe --strictness-level 10 --validate-in-process --validate "$(cygpath -w "$PWD/$p")" || exit 1; done
+      - name: Ablage vorbereiten
+        run: |
+          mkdir -p ablage/VST3 ablage/Debugdaten
+          find build/plugins -maxdepth 5 -name '*.vst3' -type d -exec cp -r {} ablage/VST3/ \;
+          find build/plugins -name '*.pdb' -not -name 'vc*' -exec cp {} ablage/Debugdaten/ \;
+          (cd ablage/VST3 && find . -type f -exec sha256sum {} \;) | tee ablage/PRUEFSUMMEN.txt
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Spatzelino-Windows
+          path: ablage
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: Bilder
+          path: build/bilder

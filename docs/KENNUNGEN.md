@@ -4,7 +4,7 @@ Eine vergebene Kennung wird **nie** geändert: Cubase findet das Plugin in alten
 
 | Plugin | Kennung | Stand |
 |---|---|---|
-| Stage | `Stg1` | vergeben (eigenes Projekt) |
+| Stage | `Stg1` | vergeben, seit 29.12.2026 in diesem Projekt |
 | Testplugin | `Tst1` | vergeben |
 | Level | `Lvl1` | vergeben |
 | Messen | `Mss1` | vergeben seit 29.12.2026 |

@@ -2,6 +2,7 @@ name: Messen schnell
 on:
   push:
     branches: [familie, 'familie-**']
+    paths: ['plugins/messen/**', 'tests/MessTests.cpp', 'libs/messkern/**', '.github/workflows/messen.yml']
   workflow_dispatch:
 permissions:
   contents: read

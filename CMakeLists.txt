@@ -38,6 +38,10 @@ set(SPATZELINO_MESSEN)
 foreach(q libs/messkern/Rechnen libs/messkern/Messwerk libs/messkern/Auswertung libs/messkern/Mischung plugins/messen/MessProzessor plugins/messen/MessFenster plugins/messen/Anzeigen plugins/messen/AnzeigenMehr plugins/messen/Bericht plugins/messen/Analyse plugins/messen/Gesamtbild plugins/messen/AacProbe)
     list(APPEND SPATZELINO_MESSEN ${CMAKE_CURRENT_SOURCE_DIR}/${q}.cpp)
 endforeach()
+set(SPATZELINO_STAGE)
+foreach(q libs/klangkern/Faltung plugins/stage/PluginProcessor plugins/stage/PluginEditor plugins/stage/StageTemplates plugins/stage/SharedStage plugins/stage/CrossProcess plugins/stage/RoomModel plugins/stage/SetupAssistant plugins/stage/InstrumentDb plugins/stage/AutoSetup plugins/stage/StageVerbund plugins/stage/VerbundSeite libs/klangkern/Raumklang libs/messkern/Rechnen)
+    list(APPEND SPATZELINO_STAGE ${CMAKE_CURRENT_SOURCE_DIR}/${q}.cpp)
+endforeach()
 if (WIN32)
     target_link_libraries(spatzelino_basis INTERFACE mfuuid ole32)      # AAC test in Messen
 endif()
@@ -46,6 +50,7 @@ target_link_libraries(spatzelino_basis INTERFACE SpatzelinoResources juce::juce_
 add_subdirectory(plugins/testplugin)
 add_subdirectory(plugins/level)
 add_subdirectory(plugins/messen)
+add_subdirectory(plugins/stage)
 
 option(SPATZELINO_TESTS "Build the offline tests" OFF)
 if (SPATZELINO_TESTS)
