@@ -39,3 +39,7 @@ foreach(n Faltung Raumklang)
     target_include_directories(${n}Tests PRIVATE ../libs/klangkern ../libs)
     target_link_libraries(${n}Tests PRIVATE Threads::Threads)
 endforeach()
+
+# test bench for the dynamics plugin
+add_executable(PruefstandTests PruefstandTests.cpp ../libs/messkern/Pruefstand.cpp)
+target_include_directories(PruefstandTests PRIVATE ../libs)

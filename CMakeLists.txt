@@ -48,6 +48,7 @@ endif()
 target_link_libraries(spatzelino_basis INTERFACE SpatzelinoResources juce::juce_audio_utils juce::juce_dsp)
 
 add_subdirectory(plugins/testplugin)
+add_subdirectory(plugins/prototyp)
 add_subdirectory(plugins/level)
 add_subdirectory(plugins/messen)
 add_subdirectory(plugins/stage)

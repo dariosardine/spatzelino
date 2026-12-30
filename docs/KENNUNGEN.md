@@ -6,6 +6,7 @@ Eine vergebene Kennung wird **nie** geändert: Cubase findet das Plugin in alten
 |---|---|---|
 | Stage | `Stg1` | vergeben, seit 29.12.2026 in diesem Projekt |
 | Testplugin | `Tst1` | vergeben |
+| Prototyp (nur Etappe 0 von Dynamik) | `Tst2` | vergeben |
 | Level | `Lvl1` | vergeben |
 | Messen | `Mss1` | vergeben seit 29.12.2026 |
 | Komposition | `Kmp1` | reserviert |
