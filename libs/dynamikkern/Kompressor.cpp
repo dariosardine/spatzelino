@@ -8,14 +8,14 @@ void Kompressor::bereite (double r, int v, int n)
     speicher.assign ((size_t) n * 8, 0.0); for (int c = 0; c < 2; ++c) { nass[c] = speicher.data() + n * c; trocken[c] = nass[c] + 2 * n; steuer[c] = nass[c] + 4 * n; regelung[c] = nass[c] + 6 * n; }
     fs = r; vorausMax = v; kLaut.leere(); for (auto& c : k) for (auto& f : c.f) f.bereite (v);
     for (auto* g : { &makeup[0], &makeup[1], &mix, &trockenPegel, &staerke }) g->bereite (r);
-    cCrest = 1 - std::exp (-1 / (0.2 * r)); neu = true; still();
+    cCrest = 1 - std::exp (-1 / (0.2 * r)); cRuhig = koeff90 (0.35 * r); cVibrato = 1 / (0.05 * r); cMerk = 1 / (0.4 * r); cLern = 1 / (0.05 * r); neu = true; still();
 }
 void Kompressor::still()
 {
-    for (auto& c : k) { c.m.rms = c.m.avg = 0; c.m.zs.still(); for (auto& b : c.b) b.still(); for (auto& f : c.f) f.still(); c.glatt = c.s2 = c.s3 = c.g = c.aus = 0; }
+    for (auto& c : k) { c.m.rms = c.m.avg = 0; c.m.zs.still(); for (auto& b : c.b) b.still(); for (auto& f : c.f) f.still(); c.glatt = c.s2 = c.s3 = c.g = c.aus = c.merk = 0; }
     for (auto& m : koppelMessung) { m.rms = m.avg = 0; m.zs.still(); }
     filter.still(); trockenFilter.still(); kLaut.still(); koppelFilter.still();
-    pk = rm = 0; zaehler = 0; schnell = langsam = -200; impuls = 0; notenBereit = false; faktorAttack = 1; zufall = 1;
+    pk = rm = 0; zaehler = 0; schnell = langsam = -200; impuls = 0; notenBereit = false; faktorAttack = 1; zufall = 1; mitte = -18; ruhig[0] = ruhig[1] = -200; vibratoIst = 0; lernIst = -1; halbIst = 0;
     for (auto* g : { &makeup[0], &makeup[1], &mix, &trockenPegel, &staerke }) g->frisch = true;
 }
 
@@ -40,7 +40,8 @@ void Kompressor::setze (const ModulWerte& m, double t, int v)
     double rel = w.f[rRelease]; if (const double n = notenSchlaege ((int) w.z[zReleaseNote]); n > 0) rel = n * 60000 / std::max (20.0, t);
     w.f[rRelease] = rel;
     release.setze ((int) w.z[zReleaseForm], rel * ms); releaseSpitze.setze ((int) w.z[zReleaseForm], w.z[zRelease2] * ms);
-    hold = w.f[rHold] * ms; zaehler = 0;
+    hold = holdFest = (w.f[rHold] + w.z[zVerzug]) * ms; zaehler = 0; halbIst = 0;
+    pause = w.z[zPause] <= -100.5 ? -1000 : w.z[zPause]; cMitte = koeff90 (w.z[zGleichZeit] * fs);
     vorausAttack = std::min (voraus, (int) std::ceil (w.f[rAttack] * ms)); vorausStart = voraus - vorausAttack;
     cFenster = 1 - std::exp (-2 / (w.z[zFenster] * ms));                                  // same length as a plain window
     cGlatt = koeff90 (w.z[zGlaettung] * 0.2 * ms);
@@ -54,7 +55,7 @@ void Kompressor::setze (const ModulWerte& m, double t, int v)
     mix.setze (w.f[rMix] * 0.01); trockenPegel.setze (w.z[zTrocken] <= -60 ? 0 : faktor (w.z[zTrocken]));
 
     const auto anders = [&] (int von, int bis) { for (int i = von; i < bis; ++i) if (alt.z[(size_t) i] != w.z[(size_t) i]) return true; return false; };
-    if (erstes || alt.f[rLow] != w.f[rLow] || alt.f[rHigh] != w.f[rHigh] || anders (zGlockeHz, zEqAn + 1) || anders (zEq, zEnde)
+    if (erstes || alt.f[rLow] != w.f[rLow] || alt.f[rHigh] != w.f[rHigh] || anders (zGlockeHz, zEqAn + 1) || anders (zEq, zEqEnde)
         || anders (zKopplungLow, zKopplungHigh + 1) || anders (zTrockenLow, zTrockenHigh + 1)) baueFilter();
     if (kLaut.anzahl() == 0) kLaut.lautheit (fs);
     // a channel that was not in use takes over from the one that was
@@ -185,10 +186,16 @@ void Kompressor::rechne (const double* const* hoert, int n, const Takt& takt, do
     const double kopp = haelfte ? 0 : w.f[rKopplung] * 0.01, koppA = haelfte || w.z[zKopplungAnschlag] < 0 ? kopp : w.z[zKopplungAnschlag] * 0.01, kreuz = w.z[zKreuz] * 0.01;
     const bool zwei = w.z[zZweiWege] > 0.5, kLautheit = (int) w.f[rErkennung] == 4; const bool addieren = w.z[zMischart] > 0.5;
     const double cSchnell = 1 - std::exp (-1 / (0.002 * fs)), cLangsam = 1 - std::exp (-1 / (0.06 * fs));
-    double tiefste = 0, lautester = -200; bool ruhig = true;
+    double tiefste = 0, lautester = -200; bool still_ = true;
+    if (w.z[zTonFenster] > 0.5 && fuehrung.halbeSchwingung != halbIst)
+    {
+        halbIst = fuehrung.halbeSchwingung; const double hs = halbIst > 0 ? halbIst * 0.001 * fs : 0;
+        cFenster = 1 - std::exp (-2 / (hs > 0 ? hs : w.z[zFenster] * 0.001 * fs)); hold = std::max (holdFest, hs);
+    }
+    const double gleichAnteil = w.z[zGleich] * 0.01, vibratoTeil = w.z[zVibrato] * 0.01; const bool vib = vibratoTeil > 0 && fuehrung.vibrato, lernt = fuehrung.gilt && fuehrung.kurve != nullptr && fuehrung.kurveN > 1; if (lernIst < 0) lernIst = lernt ? 1 : 0;       // right from the start, without fading in
 
     // Without a curve and with everything at rest there is nothing to calculate
-    if (linie.k <= 0 && linie.kEnde <= 0 && ! immerRechnen && k[0].g == 0 && k[1].g == 0 && k[0].aus == 0 && k[1].aus == 0 && k[0].glatt == 0 && k[1].glatt == 0 && makeup[0].steht() && makeup[1].steht() && mix.steht() && trockenPegel.steht()
+    if (linie.k <= 0 && linie.kEnde <= 0 && ! immerRechnen && ! lernt && lernIst == 0 && k[0].g == 0 && k[1].g == 0 && k[0].aus == 0 && k[1].aus == 0 && k[0].glatt == 0 && k[1].glatt == 0 && makeup[0].steht() && makeup[1].steht() && mix.steht() && trockenPegel.steht()
         && (haelfte ? makeup[nur].ist == 1 : makeup[0].ist == 1 && makeup[1].ist == 1) && ! addieren && trockenPegel.ist == 1 && ! trockenGefiltert())
     {
         double h = 0; for (int i = 0; i < n; ++i) h = std::max (h, std::max (std::abs (hoert[0][i]), std::abs (hoert[1][i])));
@@ -211,10 +218,10 @@ void Kompressor::rechne (const double* const* hoert, int n, const Takt& takt, do
         if (istMs) { const double m = (a + b) * 0.5, s = (a - b) * 0.5; a = m; b = s; }
         if (rausch > 0) { zufall ^= zufall << 13; zufall ^= zufall >> 17; zufall ^= zufall << 5; const double r = rausch * ((double) zufall / 2147483648.0 - 1); a += r; b += r; }
         if (hoer > 0) { if (k[0].g != 0) a *= std::exp (hoer * k[0].g * nep); if (k[1].g != 0) b *= std::exp (hoer * k[1].g * nep); }
-        if (filter.anzahl() > 0) filter.rechne (a, b, istMs);
+        if (vorschau) { a *= vorschauF[0]; b *= vorschauF[1]; } else if (filter.anzahl() > 0) filter.rechne (a, b, istMs);
         steuer[0][i] = a; steuer[1][i] = b;
-        double ka = 0, kb = 0; if (koppelt) { ka = a; kb = b; koppelFilter.rechne (ka, kb, true); }
-        if (kLautheit) kLaut.rechne (a, b, true);
+        double ka = 0, kb = 0; if (koppelt) { ka = a; kb = b; if (! vorschau) koppelFilter.rechne (ka, kb, true); }
+        if (kLautheit && ! vorschau) kLaut.rechne (a, b, true);
         double sp[2], L[2] { pegel (k[0], a, sp[0]), pegel (k[1], b, sp[1]) };
         if (kreuz > 0) { const double l0 = L[0], p0 = sp[0]; L[0] += kreuz * (L[1] - L[0]); L[1] += kreuz * (l0 - L[1]); sp[0] += kreuz * (sp[1] - sp[0]); sp[1] += kreuz * (p0 - sp[1]); }
         if (kopp > 0 || koppA > 0)
@@ -234,6 +241,18 @@ void Kompressor::rechne (const double* const* hoert, int n, const Takt& takt, do
             if (koppA != kopp) { schnell += cSchnell * (g - schnell); langsam += cLangsam * (g - langsam); c += (koppA - kopp) * std::clamp ((schnell - langsam) / 6, 0.0, 1.0); }
             for (int j = 0; j < 2; ++j) { L[j] = koppelt ? std::max (L[j], L[j] + c * (g - L[j])) : L[j] + c * (g - L[j]); sp[j] += c * (gs - sp[j]); }
         }
+        if (vibratoTeil > 0)
+        {
+            vibratoIst = std::clamp (vibratoIst + (vib ? cVibrato : -cVibrato), 0.0, 1.0);
+            for (int j = 0; j < 2; ++j) { ruhig[j] = ruhig[j] < -199 || std::abs (L[j] - ruhig[j]) > 12 ? L[j] : ruhig[j] + cRuhig * (L[j] - ruhig[j]); const double v = vibratoIst * vibratoTeil; L[j] += v * (ruhig[j] - L[j]); sp[j] += v * (ruhig[j] - sp[j]); }
+        }
+        const double hoechster = std::max (L[0], L[1]);
+        if (gleichAnteil > 0)            // the threshold follows the slow level of the track
+        {
+            if (hoechster > std::max (-60.0, mitte - 30)) mitte += cMitte * (hoechster - mitte);
+            const double d = gleichAnteil * (mitte + 18); for (int j = 0; j < 2; ++j) { L[j] -= d; sp[j] -= d; }
+        }
+        const bool halt = hoechster < pause;
         if (w.z[zMaterial] > 0) { const double q = std::max (a * a, b * b); pk = std::max (q, pk + cCrest * (q - pk)); rm += cCrest * (q - rm); }
         if (--zaehler <= 0) { zaehler = 16; passeAn(); }
 
@@ -245,15 +264,28 @@ void Kompressor::rechne (const double* const* hoert, int n, const Takt& takt, do
             if (j == 1 && gleich) { k[1].g = k[0].g; k[1].aus = k[0].aus; regelung[1][i] = regelung[0][i]; nass[1][i] = nass[0][i]; trocken[1][i] = trocken[0][i]; continue; }
             const double x = L[j] + (zwei ? versatzDauer : 0), y = sp[j] + versatzSpitze;
             const double z = hoer > 0 ? rueck (x) : linie (x), zs = zwei ? (hoer > 0 ? rueck (y) : linie (y)) : 0;
-            g = begrenze (bewege (k[j], z, zs) * st);
+            double roh_;
+            if (halt) { auto& c = k[j]; roh_ = c.aus + cVibrato * (c.merk - c.aus); c.aus = c.g = c.b[0].g = c.b[1].g = c.b[0].y1 = roh_; if (cGlatt < 1) c.glatt = roh_; }     // back to what was normal before the level fell
+            else { roh_ = bewege (k[j], z, zs); if (pause > -999) k[j].merk += cMerk * (roh_ - k[j].merk); }
+            if (lernt || lernIst > 0)
+            {
+                if (j == 0 || nur == 1) lernIst = std::clamp (lernIst + (lernt ? cLern : -cLern), 0.0, 1.0);
+                if (lernt)
+                {
+                    const double ort = std::clamp (fuehrung.pos + i * fuehrung.jeSample, 0.0, fuehrung.kurveN - 1.001); const int o = (int) ort; const double a0 = fuehrung.kurve[o], a1 = fuehrung.kurve[o + 1];
+                    lernWert = a0 + (a1 - a0) * (ort - o); if (fuehrung.versatzDb != 0 && lernWert < -0.02) lernWert = std::min (0.0, lernWert - std::min (linie.k, 1.0) * fuehrung.versatzDb);
+                }
+                roh_ += lernIst * (lernWert - roh_);
+            }
+            g = begrenze (roh_ * st);
             regelung[j][i] = g; tiefste = std::min (tiefste, g); lautester = std::max (lautester, L[j]);
             const double wet = faktor (g) * (j == 0 ? m0 : m1);
             nass[j][i] = mx * wet; trocken[j][i] = addieren ? tr : (1 - mx) * tr;
             if (! addieren && (mx == 1 || (wet == 1 && tr == 1 && ! trockenGefiltert()))) { nass[j][i] = mx == 1 ? wet : 1; trocken[j][i] = 0; }    // nothing to do: exactly 1
-            if (nass[j][i] != 1 || trocken[j][i] != 0) ruhig = false;
+            if (nass[j][i] != 1 || trocken[j][i] != 0) still_ = false;
         }
     }
-    laut = ! ruhig;
+    laut = ! still_;
     anzeige.gr.store ((float) tiefste, std::memory_order_relaxed); anzeige.pegel.store ((float) lautester, std::memory_order_relaxed);
 }
 

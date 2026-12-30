@@ -83,13 +83,26 @@ private:
     juce::Component::SafePointer<juce::Component> dialog; std::vector<int> treffer() const; juce::StringArray gruppen() const; Prozessor& p; std::vector<Vorlagen::Eintrag> e; juce::TextEditor suche; juce::TextButton sichern; juce::String gruppe { "Alle" }; float rolle = 0; juce::String zuletzt;
 };
 
+class Lernseite final : public juce::Component, public juce::SettableTooltipClient        // the learned song: picture, suggestion, warnings, values
+{
+public:
+    explicit Lernseite (Prozessor&);
+    void paint (juce::Graphics&) override; void resized() override; void mouseDown (const juce::MouseEvent&) override; void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override; juce::String getTooltip() override;
+    void takt();                                                   // ten times a second
+    std::function<void()> uebernommen; std::function<int()> offenesModul;
+private:
+    void maleSong (juce::Graphics&, Rechteck); void nimmVorschlag(); double zielDb() const { return ziel; }
+    Prozessor& p; Feld betrieb, weich, art, fenster, budget, zielFeld; juce::TextButton suche, nehmen, verwerfen, zielKnopf, vergessen; double ziel = 3; int gemalt = -1; juce::String zuletzt; float rolle = 0; std::vector<bool> an; std::shared_ptr<const Dyn::Vorschlag> vor;
+    struct Ort { Rechteck r; int was, nr; juce::String hilfe; }; std::vector<Ort> orte; std::vector<float> bildE, bildG; int bildNr = -1; double sprungSek = -1;
+};
+
 class Bedienfeld final : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit Bedienfeld (Prozessor&);
     ~Bedienfeld() override;
     void paint (juce::Graphics&) override; void resized() override;
-    enum Ansicht { aufgabe, moduleSeite, labor };
+    enum Ansicht { aufgabe, moduleSeite, labor, lernen };
     void zeige (int ansicht); void oeffne (int modul); void zeigeLabor (int seite);          // also for the tests
     void rechneProbe (bool sofort = false);
     static constexpr int breite = 1120, hoehe = 740, bildHoehe = 236;
@@ -98,8 +111,8 @@ private:
     double takt = 33, letzterTakt = 0, malStart = 0, malZeit = 0;
     void timerCallback() override; void male (juce::Graphics&); void ordne(); void baueFelder(); void mehrMenue(); void knopf (juce::TextButton&, const char* text, const char* hilfe, std::function<void()>);
     void hoere (Knopf&, const char* text, const char* hilfe, int art); Feld& feld (int i); int hoeheJetzt() const;
-    Prozessor& p; juce::Component::SafePointer<juce::Component> dialog; Inhalt inhalt; Bild bild; Kurvenbild kurve; Modulreihe reihe; Liste liste; juce::OwnedArray<Feld> felder; int benutzt = 0; std::vector<std::pair<juce::String, Rechteck>> titel;
-    juce::Component reiterLeiste; juce::TextButton reiter[3], seiten[6], zurueck, vor, ab, abKopie, mehr, oeffnen, makeup, bassHilfe, einsingen, polL, polR, songKnopf, haltKnopf; Knopf diff, vergleich, stSignal, ausloeser, ausserhalb, modulDiff, lupe;
+    Prozessor& p; juce::Component::SafePointer<juce::Component> dialog; Inhalt inhalt; Bild bild; Kurvenbild kurve; Modulreihe reihe; Liste liste; Lernseite lernseite; juce::OwnedArray<Feld> felder; int benutzt = 0; std::vector<std::pair<juce::String, Rechteck>> titel;
+    juce::Component reiterLeiste; juce::TextButton reiter[4], seiten[7], zurueck, vor, ab, abKopie, mehr, oeffnen, makeup, bassHilfe, einsingen, polL, polR, songKnopf, haltKnopf; Knopf diff, vergleich, stSignal, ausloeser, ausserhalb, modulDiff, lupe;
     juce::TooltipWindow tipps { &inhalt, 600 };
     int modul = 0, laborSeite = 0, uhr = 0, module0 = -1; juce::String satz, gemalt; float kurvePunkt = 0, reiheStand = -1; juce::String kurveFuer; bool kompaktGemalt = false;
     struct Probe { bool da = false; double klirr = 0, attack = 0, release = 0, hz = 41.2, klirrHold = 0, hold = 0; juce::String woher; } probe; juce::String probeFuer; std::shared_ptr<std::atomic<int>> probeNr = std::make_shared<std::atomic<int>> (0);

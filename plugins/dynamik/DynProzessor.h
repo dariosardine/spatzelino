@@ -1,7 +1,9 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <set>
 #include "fundament/HostDaten.h"
 #include "dynamikkern/Kette.h"
+#include "DynLernen.h"
 
 namespace Dynamik
 {
@@ -128,6 +130,14 @@ public:
     int controllerFuer (int index) const { for (int i = 0; i < 128; ++i) if (ccZiel[(size_t) i].load() == index) return i; return -1; }
     void vergissController (int index) { for (auto& c : ccZiel) if (c.load() == index) c.store (-1); }
 
+    // ------------------------------------------------------------------ learned song
+    std::unique_ptr<Lernwerk> lern; std::atomic<int> klangart { -1 };        // -1 = as Level says
+    std::atomic<double> eigenesFenster { 0 };                                // dB, 0 = from Level or the kind of instrument
+    int klangartJetzt() const; double fensterJetzt (bool& ausLevel) const; std::set<int> gewollteWarnungen;     // message thread
+    Dyn::KettenWerte kettenWerte() const; Lernwerk::Quelle lernQuelle() const;
+    std::atomic<bool> karteStimmt { true };                                  // false: what arrives does not fit to the map, the live detection has taken over
+    void passeSchwelleAn (int modul);                                        // the first turn of the ratio puts the threshold to the working level
+
     // ------------------------------------------------------------------ for the window
     Dyn::Kette kette;
     std::atomic<bool> fensterOffen { false }, laeuft { false }, ungueltig { false };
@@ -179,7 +189,9 @@ private:
     std::vector<Stand> verlauf; int stelle = -1; int ab = 0; std::optional<Stand> anderer;
     int makeup = -1; std::atomic<double> makeupDb { 0 };
     std::array<std::atomic<int>, 128> ccZiel; std::array<std::atomic<int>, 128> ccWert; std::atomic<int> lerntCc { -1 };
-    int uhr = 0;
+    int uhr = 0; mutable juce::String levelInstrument; mutable double levelErlaubt = 0; mutable juce::uint32 levelGelesen = 0; void liesLevel() const;
+    struct Vergleich { double live = 0, karte = 0; int ms = -1, schlecht = 0, gut = 0; bool stimmt = true; double db = 0; } vgl; std::int64_t letztePos = -1; bool regelungPasst = false;     // audio thread: does the map still fit?
+    void vergleicheKarte (const Dyn::Gelerntes&) noexcept;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Prozessor)
 };
 }

@@ -20,6 +20,7 @@ void Feld::setze (double v)
 {
     if (! b.setze) return;
     if (fremdbestimmt && b.modul >= 0) p.oeffneVerhalten (b.modul);            // moving a value of the behaviour opens it
+    if (b.modul >= 0 && b.regler == modulRegler (b.modul, rRatio) && v > 0) p.passeSchwelleAn (b.modul);
     b.setze (v); repaint();
 }
 void Feld::pruefe() { if (! b.lies) return; const double v = b.lies(); const auto l = live ? live() : juce::String(); if (v != zuletzt || l != zuletztLive) { zuletzt = v; zuletztLive = l; repaint(); } }

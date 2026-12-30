@@ -52,7 +52,7 @@ juce::String Regler::getName (int l) const
     juce::String t;
     if (index < ersterModul) t = skala() ? u (skala()->name) : juce::String ("(") + getParameterID() + ")";
     else if (index < ersterFreier) t = "M" + juce::String ((index - ersterModul) / festeJeModul + 1) + ": " + (skala() ? u (skala()->name) : juce::String ("(frei)"));
-    else if (index < anzeigeGr) { const int nr = index - ersterFreier, z = p.freiZiel (nr); t = z >= 0 ? "M" + juce::String (z / 256 + 1) + ": " + (z % 256 >= zEq ? "EQ" + juce::String ((z % 256 - zEq) / 6 + 1) + " " : juce::String()) + u (zusatzSkala (z % 256).name) : "Frei " + juce::String (nr + 1); }
+    else if (index < anzeigeGr) { const int nr = index - ersterFreier, z = p.freiZiel (nr); t = z >= 0 ? "M" + juce::String (z / 256 + 1) + ": " + (istEq (z % 256) ? "EQ" + juce::String ((z % 256 - zEq) / 6 + 1) + " " : juce::String()) + u (zusatzSkala (z % 256).name) : "Frei " + juce::String (nr + 1); }
     else t = "Anzeige Gain Reduction";
     return t.substring (0, l);
 }
@@ -101,9 +101,9 @@ Prozessor::Prozessor()
     platz = Verzeichnis::belege (besitzer);
     if (platz >= 0) { auto& q = Verzeichnis::kopf().plaetze[platz]; q.art.store (Verzeichnis::artDynamik); q.projektId.schreibe (projektId.toRawUTF8()); q.instanzId.schreibe (instanzId.toRawUTF8()); }
     host.setzePlatz (platz);
-    uebernimmAlles(); merkeStand(); startTimer (50);
+    lern = std::make_unique<Lernwerk> ([this] { return lernQuelle(); }); uebernimmAlles(); merkeStand(); startTimer (50);
 }
-Prozessor::~Prozessor() { stopTimer(); host.setzePlatz (-1); Verzeichnis::gibFrei (platz, besitzer); }
+Prozessor::~Prozessor() { stopTimer(); lern.reset(); Spurdaten::loescheRegelung (instanzId); host.setzePlatz (-1); Verzeichnis::gibFrei (platz, besitzer); }
 bool Prozessor::isBusesLayoutSupported (const BusesLayout& l) const
 {
     const auto a = l.getMainOutputChannelSet(); if (a != l.getMainInputChannelSet() || (a != juce::AudioChannelSet::mono() && a != juce::AudioChannelSet::stereo())) return false;
@@ -144,7 +144,7 @@ void Prozessor::pruefeBau()
 }
 void Prozessor::prepareToPlay (double r, int block)
 {
-    fs = r; baueNeu(); setLatencySamples (bau.latenz); standGelesen = 0; uebernimmAlles();
+    fs = r; lern->schreiber.bereite (r); if (isNonRealtime() && (int) g (gBetrieb) != bLive && lern->hatKarte()) lern->rechneSofort(); baueNeu(); setLatencySamples (bau.latenz); standGelesen = 0; uebernimmAlles();
     if (platz >= 0) { auto& p = Verzeichnis::kopf().plaetze[platz]; p.abtastrate.store (juce::roundToInt (r)); p.blockgroesse.store (block); p.bits.store (isUsingDoublePrecision() ? 64 : 32); p.kanaele.store (getMainBusNumInputChannels()); }
 }
 
@@ -177,7 +177,7 @@ template <typename T> void Prozessor::verarbeite (juce::AudioBuffer<T>& b, juce:
     juce::ScopedNoDenormals keine;
     const int n = b.getNumSamples(), kan = getMainBusNumInputChannels(); if (n == 0 || kan == 0) return;
     if (isNonRealtime()) { kette.setzeHoeren (Kette::normal, 0); kette.lupe = false; }     // listening aids never reach an export
-    if (isNonRealtime() != bauExport) baueNeu();                                   // the reported latency stays
+    if (isNonRealtime() != bauExport) { if (isNonRealtime() && (int) g (gBetrieb) != bLive && lern->hatKarte()) lern->rechneSofort(); baueNeu(); }                                   // the reported latency stays
     if (neustart.exchange (false)) kette.still();
     auto& punkte = host.punkte;
     // values that move inside this block start where they were
@@ -198,6 +198,15 @@ template <typename T> void Prozessor::verarbeite (juce::AudioBuffer<T>& b, juce:
     if (kaputt) { for (int k = 0; k < kan; ++k) juce::FloatVectorOperations::clear (c[k], n); kette.still(); ungueltig.store (true); return; }
     // sidechain channels
     const T* s[4] {}; for (int q = 0; q < 2; ++q) if (auto* bus = getBus (true, q + 1); bus != nullptr && bus->isEnabled()) { const int z = bus->getNumberOfChannels(), ab = getChannelIndexInProcessBlockBuffer (true, q + 1, 0); if (z > 0 && ab < b.getNumChannels()) { s[q * 2] = b.getReadPointer (ab); s[q * 2 + 1] = z > 1 ? b.getReadPointer (ab + 1) : s[q * 2]; } }
+
+    // ---- the learned song. A new map waits for the next stop; new settings may take over at once, because the live detection has already stepped in.
+    const bool sprung = pos >= 0 && pos != letztePos; if (sprung) vgl = {}; letztePos = takt.laeuft && pos >= 0 ? pos + n : -1; const bool schreibt = takt.laeuft && pos >= 0 && ! aus;
+    {
+        const auto* l = lern->gelerntes(); regelungPasst = l != nullptr && l->betrieb == (int) w.g[gBetrieb] && gleicheRegelung (l->werte, w);
+        if (lern->wartetAufTausch() && (! takt.laeuft || ! regelungPasst || (isNonRealtime() && sprung))) { lern->tausche(); l = lern->gelerntes(); regelungPasst = l != nullptr && l->betrieb == (int) w.g[gBetrieb] && gleicheRegelung (l->werte, w); }
+        if (auto* q = const_cast<Gelerntes*> (l)) q->passt = regelungPasst;
+    }
+    if (schreibt && isNonRealtime()) lern->schreiber.sorge ((int) ((double) pos * 1000 / fs));
 
     auto ereignis = midi.begin(); double spE[2] {}, spA[2] {};
     for (int an = 0; an < n;)
@@ -222,6 +231,12 @@ template <typename T> void Prozessor::verarbeite (juce::AudioBuffer<T>& b, juce:
         for (int k = 0; k < 2; ++k) for (int i = 0; i < l; ++i) { x[k][i] = (double) c[k < kan ? k : 0][an + i]; spE[k] = std::max (spE[k], std::abs (x[k][i])); }
         for (int q = 0; q < 4; ++q) if (s[q]) { hatSc = true; for (int i = 0; i < l; ++i) { const double v = (double) s[q][an + i]; sc[q][i] = std::isfinite (v) ? v : 0; } } else std::fill (sc[q], sc[q] + l, 0.0);
         const double einH = std::max (*std::max_element (x[0], x[0] + l), -*std::min_element (x[0], x[0] + l)), einH2 = std::max (*std::max_element (x[1], x[1] + l), -*std::min_element (x[1], x[1] + l));
+        if (schreibt)
+        {
+            lern->schreiber.rechne (x[0], x[1], l, pos + an);
+            if (const auto* gl = lern->gelerntes(); gl != nullptr && gl->ms > 0) { vergleicheKarte (*gl); kette.fuehre (gl, (double) (pos + an) * 1000 / fs, 1000 / fs, vgl.stimmt, gl->betrieb == bGemischt ? vgl.db : 0); } else kette.fuehre (nullptr, 0, 0, false, 0);
+        }
+        else kette.fuehre (nullptr, 0, 0, false, 0);
         takt.ppq = ppq + an * takt.ppqJeSample;
         kette.rechne (x[0], x[1], l, w, hatSc ? sp : nullptr, takt);
         double ausH = 0; for (int k = 0; k < kan; ++k) for (int i = 0; i < l; ++i) { const double v = x[k][i]; ausH = std::max (ausH, std::abs (v)); spA[k] = std::max (spA[k], std::abs (v)); c[k][an + i] = (T) v; }
@@ -243,6 +258,35 @@ template <typename T> void Prozessor::verarbeite (juce::AudioBuffer<T>& b, juce:
     for (int k = 0; k < 2; ++k) { spitzeEin[k].store (std::max (spitzeEin[k].load(), (float) inDb (spE[k]))); spitzeAus[k].store (std::max (spitzeAus[k].load(), (float) inDb (spA[kan > 1 ? k : 0]))); }
     for (int k = kan; k < getMainBusNumOutputChannels(); ++k) b.clear (k, 0, n);
 }
+
+void Prozessor::vergleicheKarte (const Gelerntes& l) noexcept
+{
+    const int ms = lern->schreiber.jetztMs() - 1; if (ms == vgl.ms || ms < 0) return; if (vgl.ms >= 0 && ms != vgl.ms + 1) { vgl.live = vgl.karte = 0; } vgl.ms = ms;      // about once per ms
+    if (ms >= l.ms || l.pegel[(size_t) ms] == ungehoert) { vgl.stimmt = false; karteStimmt.store (false, std::memory_order_relaxed); vgl.gut = 0; return; }
+    constexpr double c = 0.02; const auto e = [] (double db) { return std::exp (2 * db * nep); }; vgl.live += c * (e (lern->schreiber.jetzt()) - vgl.live); vgl.karte += c * (e (l.pegel[(size_t) ms] * 0.01) - vgl.karte);
+    const double grenze = l.betrieb == bGemischt ? 6 : 1.5, db = 10 * std::log10 ((vgl.live + 1e-7) / (vgl.karte + 1e-7)); vgl.db += 0.02 * (db - vgl.db);        // -70 dB counts as silence
+    if (std::abs (db) > grenze) { ++vgl.schlecht; vgl.gut = 0; } else { ++vgl.gut; vgl.schlecht = 0; } if (vgl.schlecht > 40) vgl.stimmt = false; else if (! vgl.stimmt && vgl.gut > 400) vgl.stimmt = true;
+    karteStimmt.store (vgl.stimmt, std::memory_order_relaxed);
+}
+
+// ---------------------------------------------------------------- learned song, message thread
+KettenWerte Prozessor::kettenWerte() const
+{
+    KettenWerte k; for (int i = 0; i < ersterModul; ++i) if (globalBenutzt (i)) k.g[(size_t) i] = globalSkala (i).wert (regler[(size_t) i]->getValue());
+    for (int m = 0; m < module; ++m) { k.m[(size_t) m] = modulWerte (m); k.ordnung[(size_t) m] = ordnung[(size_t) m].load(); } for (int i = 0; i < wege; ++i) k.weg[(size_t) i] = weg[(size_t) i].load(); k.polaritaet[0] = polLinks.load(); k.polaritaet[1] = polRechts.load(); return k;
+}
+void Prozessor::liesLevel() const
+{
+    const auto j = juce::Time::getMillisecondCounter(); if (levelGelesen != 0 && j - levelGelesen < 3000) return; levelGelesen = juce::jmax (1u, j); levelErlaubt = 0; if (platz < 0) return;
+    const auto uid = Verzeichnis::kopf().plaetze[platz].kanalUid.lies(); if (uid.isNotEmpty()) for (auto& d : Spurdaten::alle()) if (d.kanalUid == uid) { levelInstrument = d.instrument; levelErlaubt = d.erlaubt; }
+}
+int Prozessor::klangartJetzt() const { if (const int k = klangart.load(); k >= 0) return juce::jmin (k, (int) klangarten().size() - 1); liesLevel(); return klangartFuer (levelInstrument); }
+double Prozessor::fensterJetzt (bool& aus) const { aus = false; if (const double f1 = eigenesFenster.load(); f1 > 0) return f1; liesLevel(); if (levelErlaubt > 0.5) { aus = true; return levelErlaubt; } return klangarten()[(size_t) klangartJetzt()].fenster; }
+Lernwerk::Quelle Prozessor::lernQuelle() const
+{
+    Lernwerk::Quelle q; q.werte = kettenWerte(); q.tempo = std::round (tempo.load() * 100) / 100; q.instanzId = instanzId; if (platz >= 0) q.kanalUid = Verzeichnis::kopf().plaetze[platz].kanalUid.lies(); bool l = false; q.umstand.fenster = fensterJetzt (l); q.umstand.budget = g (gBudget); q.umstand.tempo = q.tempo; q.umstand.gemisch = klangarten()[(size_t) klangartJetzt()].gemisch; return q;
+}
+void Prozessor::passeSchwelleAn (int m) { if (f (m, rRatio) > 0 || f (m, rThreshold) < 0) return; bool l = false; const double p1 = arbeitspegel (l); setzeRegler (modulRegler (m, rThreshold), std::round (p1)); }
 
 // ---------------------------------------------------------------- values
 void Prozessor::setzeZ (int m, int z, double v)
@@ -385,13 +429,17 @@ void Prozessor::vor() { if (kannVor()) lade (verlauf[(size_t) ++stelle]); }
 void Prozessor::wechsleAB() { merkeStand(); const auto j = jetzt(); if (anderer) lade (*anderer); anderer = j; ab ^= 1; merkeStand(); }
 void Prozessor::kopiereAB() { anderer = jetzt(); }
 
+static constexpr int karteMarke = 0x4b444e53;   // "SNDK"
 void Prozessor::getStateInformation (juce::MemoryBlock& b)
 {
     juce::XmlElement x ("SpatzelinoDynamik"); x.setAttribute ("fassung", 1); x.setAttribute ("klangversion", klangversion); x.setAttribute ("projektId", projektId); x.setAttribute ("instanzId", instanzId);
     x.setAttribute ("fenster", (double) fensterMass.load()); x.setAttribute ("ansicht", ansicht.load()); x.setAttribute ("kompakt", kompakt.load()); x.setAttribute ("einsingen", einsingen.load()); x.setAttribute ("ton", tiefsterTon.load()); x.setAttribute ("ab", ab);
     juce::String cc; for (int i = 0; i < 128; ++i) if (ccZiel[(size_t) i].load() >= 0) cc << i << ":" << ccZiel[(size_t) i].load() << " "; x.setAttribute ("cc", cc.trim());
     x.createNewChildElement ("Jetzt")->addTextElement (alsText (jetzt())); if (anderer) x.createNewChildElement ("Anderer")->addTextElement (alsText (*anderer));
+    x.setAttribute ("klangart", klangart.load()); x.setAttribute ("eigenesFenster", eigenesFenster.load()); juce::String gw; for (int i : gewollteWarnungen) gw << i << " "; x.setAttribute ("gewollt", gw.trim());
     copyXmlToBinary (x, b);
+    // the map behind it: older versions simply do not read it
+    if (const auto k = lern->gepackt(); k.getSize() > 0) { b.append (k.getData(), k.getSize()); juce::MemoryOutputStream o; o.writeInt ((int) k.getSize()); o.writeInt (karteMarke); b.append (o.getData(), o.getDataSize()); }
 }
 void Prozessor::setStateInformation (const void* d, int n)
 {
@@ -401,6 +449,8 @@ void Prozessor::setStateInformation (const void* d, int n)
     for (auto& c : ccZiel) c = -1; for (auto& t : juce::StringArray::fromTokens (x->getStringAttribute ("cc"), " ", "")) { const int c = t.upToFirstOccurrenceOf (":", false, false).getIntValue(), z1 = t.fromFirstOccurrenceOf (":", false, false).getIntValue(); if (t.contains (":") && c >= 0 && c < 128 && z1 >= 0 && z1 < anzeigeGr) ccZiel[(size_t) c] = z1; }
     Stand s; if (auto* e = x->getChildByName ("Jetzt"); e != nullptr && ausText (e->getAllSubText(), s)) lade (s);
     anderer.reset(); if (auto* e = x->getChildByName ("Anderer"); e != nullptr && ausText (e->getAllSubText(), s)) anderer = s;
+    klangart = juce::jlimit (-1, (int) klangarten().size() - 1, x->getIntAttribute ("klangart", -1)); eigenesFenster = juce::jlimit (0.0, 24.0, x->getDoubleAttribute ("eigenesFenster")); gewollteWarnungen.clear(); for (auto& t : juce::StringArray::fromTokens (x->getStringAttribute ("gewollt"), " ", "")) if (t.isNotEmpty()) gewollteWarnungen.insert (t.getIntValue());
+    { const auto* c = static_cast<const char*> (d); int laenge = 0; if (n > 16 && (int) juce::ByteOrder::littleEndianInt (c + n - 4) == karteMarke) { laenge = (int) juce::ByteOrder::littleEndianInt (c + n - 8); if (laenge > 0 && laenge <= n - 16) lern->lade (c + n - 8 - laenge, (size_t) laenge); else laenge = 0; } if (laenge == 0 && lern->hatKarte()) lern->vergiss(); }
     verlauf.clear(); stelle = -1; merkeStand(); pruefeBau();
     if (platz >= 0) { auto& p = Verzeichnis::kopf().plaetze[platz]; p.ausProjektGeladen.store (1); p.projektId.schreibe (projektId.toRawUTF8()); p.instanzId.schreibe (instanzId.toRawUTF8()); }
 }
@@ -439,7 +489,9 @@ void Prozessor::timerCallback()
 {
     for (int i = 0; i < 128; ++i) if (const int v = ccWert[(size_t) i].exchange (-1); v >= 0) if (const int z1 = ccZiel[(size_t) i].load(); z1 >= 0) regler[(size_t) z1]->setValueNotifyingHost ((float) v / 127.0f);
     // values that live on a free place follow the automation, everything else follows the window
+    if (laeuft.load()) lern->schreiber.sorge ((int) (sekunde.load() * 1000)); else lern->schreiber.sorge (juce::jmax (0, (int) (sekunde.load() * 1000)));
     if (++uhr % 4 != 0) return;
+    { bool regelt = false; for (int m : reihe()) regelt |= f (m, rRatio) > 0; lern->takt (laeuft.load(), isNonRealtime(), regelt || fensterOffen.load() || (int) g (gBetrieb) != bLive); }
     // the latency changes only while the song stands still; otherwise Cubase would drop out in the middle
     if (! laeuft.load() && ! isNonRealtime()) pruefeBau();
     if (makeup >= 0) { const juce::ScopedTryLock sl (getCallbackLock()); if (sl.isLocked() && kette.lautModul.genug()) makeupDb = -kette.lautModul.unterschied(); }

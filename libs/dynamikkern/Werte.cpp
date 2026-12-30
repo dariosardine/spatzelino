@@ -43,13 +43,13 @@ const S global[globale] {
     { "Eingang", S::linear, -40, 40, 0, 1, "dB", nullptr, "Pegel vor allen Modulen." },
     { "Ausgang", S::linear, -40, 40, 0, 1, "dB", nullptr, "Pegel hinter allen Modulen." },
     { "Bypass", S::wahl, 0, 1, 0, 0, "", "Aus|An", "Alles aus, die Latenz bleibt gleich." },
-    { "Betrieb", S::wahl, 0, 1, 0, 0, "", "Live", "" },
+    { "Betrieb", S::wahl, 0, 1, 0, 0, "", "Live|Gelernt|Beste Kurve|Gemischt", "Live reagiert wie jeder Kompressor. Gelernt kennt den Song und sieht Anschläge voraus, ohne Latenz. Beste Kurve gleicht mit der kleinsten Bewegung aus. Gemischt nimmt die Zeitpunkte aus der Karte und misst den Pegel live." },
     { "Vorausschau", S::linear, 0, 50, 0, 1, "ms", nullptr, "Alle Module sehen so weit in die Zukunft. Kostet genau so viel Latenz." },
     { "Stärke gesamt", S::linear, 0, 200, 100, 0, "%", nullptr, "Skaliert die Regelung aller Module." },
     { "Mix gesamt", S::linear, 0, 100, 100, 0, "%", nullptr, "Mischt das unbearbeitete Signal dazu, ohne Auslöschungen." },
-    { "Budget", S::linear, 0, 20, 0, 1, "dB", nullptr, "" },
+    { "Budget", S::linear, 0, 20, 0, 1, "dB", nullptr, "So viel dürfen alle Module im Schnitt zusammen wegnehmen. Darüber kommt eine Warnung. 0 heißt: 10 dB." },
     { "Oversampling", S::wahl, 0, 1, 0, 0, "", "Automatisch|Aus|2-fach|4-fach|8-fach|16-fach|32-fach", "Rechnet feiner, damit schnelle Regelung keine falschen Töne erzeugt." },
-    leer, leer, leer, leer, leer, leer, leer, leer,
+    { "Genau bis Weich", S::linear, 0, 100, 50, 0, "%", nullptr, "Nur für „Beste Kurve“. Links trifft sie jede Silbe, rechts bewegt sie sich so wenig wie möglich." }, leer, leer, leer, leer, leer, leer, leer,
     { "Differenz", S::linear, 0, 1, 0, 2, "", nullptr, "" }, leer,
     { "Balance", S::linear, -100, 100, 0, 0, "%", nullptr, "Links oder rechts leiser." }, leer, leer, leer, leer };
 
@@ -97,6 +97,13 @@ const S zus[zEq] {
     { "Trocken bis", S::logarithmisch, 500, 22000, 22000, 0, "Hz", nullptr, "High-Cut im trockenen Signal." },
     { "Makeup der Seite", S::linear, -24, 24, 0, 1, "dB", nullptr, "Zusätzlich zum Makeup, nur bei „Mitte und Seite“." },
     { "Weg", S::wahl, 0, 1, 0, 0, "", "In Reihe|Parallel A|Parallel B|Parallel C|Parallel D|Parallel E", "In Reihe oder auf einem Parallelweg." } };
+const S neu[zEnde - zEqEnde] {
+    { "Halten in Pausen", S::linear, -101, -20, -101, 0, "dBFS", nullptr, "Unter diesem Pegel bleibt die Regelung stehen. So kommt in Pausen kein Rauschen hoch. Links außen: aus." },
+    { "Release-Verzögerung", S::linear, 0, 200, 0, 0, "ms", nullptr, "Die Regelung wartet, bevor sie loslässt, und zwar erst wenn das Signal wirklich leiser bleibt." },
+    { "Gleich viel Kompression", S::linear, 0, 100, 0, 0, "%", nullptr, "Der Threshold wandert mit der Lautstärke der Spur mit. 100 %: Leise Strophe und lauter Refrain werden gleich stark komprimiert." },
+    { "Tempo dafür", S::logarithmisch, 0.5, 10, 3, 1, "s", nullptr, "So schnell folgt der Threshold." },
+    { "Fenster folgt dem Ton", S::wahl, 0, 1, 0, 0, "", "Aus|An", "Messfenster und Hold sind genau eine halbe Schwingung des gelernten Tons lang. Der Bass bleibt sauber. Braucht die gelernte Karte." },
+    { "Vibrato schützen", S::linear, 0, 100, 0, 0, "%", nullptr, "Auf gehaltenen Tönen mit Vibrato löst die Lautstärkebewegung keine Regelung aus. Braucht die gelernte Karte." } };
 const S eq[6] {
     { "Art", S::wahl, 0, 1, 0, 0, "", "Aus|Low-Cut|High-Cut|Low-Shelf|High-Shelf|Glocke|Notch|Bandpass|Neigung|Allpass", "" },
     { "Frequenz", S::logarithmisch, 10, 24000, 1000, 0, "Hz", nullptr, "" },
@@ -175,6 +182,7 @@ std::string Skala::text (double v) const
     }
     if (form == logNull && v <= 0) return std::string (einheit) == "Hz" ? "aus" : "0 ms";
     if (this == &zus[zMidiNote]) { if (v < -0.5) return "alle"; static const char* t[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }; const int m = (int) std::lround (v); return t[m % 12] + std::to_string (m / 12 - 2); }
+    if (this == &neu[0] && v <= -100.5) return "aus";
     if (this == &zus[zRauschen] && v < -120.5) return "aus";
     const std::string e = einheit;
     if (e == "Hz") { if (hi == 22000 && v > 21900) return "aus"; return v >= 1000 ? zahl (v / 1000, v < 10000 ? 2 : 1) + " kHz" : zahl (v, v < 100 ? 1 : 0) + " Hz"; }
@@ -218,9 +226,9 @@ bool Skala::lies (const std::string& roh, double& w) const
 }
 
 const Skala& festeSkala (int art, int f) { return (art == artKompressor || f <= rArt) && f >= 0 && f < festeJeModul ? fest[f] : leer; }
-const Skala& zusatzSkala (int z) { return z < zEq ? zus[z] : eq[(z - zEq) % 6]; }
+const Skala& zusatzSkala (int z) { return z < zEq ? zus[z] : z < zEqEnde ? eq[(z - zEq) % 6] : neu[z - zEqEnde]; }
 const Skala& globalSkala (int g) { return global[g]; }
-bool globalBenutzt (int g) { return g == gEin || g == gAus || g == gBypass || g == gVorausschau || g == gStaerke || g == gMix || g == gOversampling || g == gBalance; }
+bool globalBenutzt (int g) { return g == gEin || g == gAus || g == gBypass || g == gVorausschau || g == gStaerke || g == gMix || g == gOversampling || g == gBalance || g == gBetrieb || g == gBudget || g == gWeichheit; }
 bool festBenutzt (int art, int f) { return f <= rArt || (art == artKompressor && f < rPunch); }
 double notenSchlaege (int w) { return notenWert[std::clamp (w, 0, (int) std::size (notenWert) - 1)]; }
 

@@ -361,6 +361,7 @@ void LevelBedienfeld::aktualisiere()
     anwenden.setTooltip (pre ? U8 ("Klick hier, nachdem du den Wert in Cubase eingetragen hast. Das Plugin rechnet ihn dann ein, ohne neues Lernen.") : U8 ("Stellt den Gain auf das Ziel und schaltet Ride und Pausen auf das neu Gelernte um. Erst jetzt ändert sich der Klang."));
     anwenden.setEnabled (frei && neu);
 
+    if (const auto j = juce::Time::getMillisecondCounter(); tab == 0 && (echtGelesen == 0 || j - echtGelesen > 3000)) { echtGelesen = juce::jmax (1u, j); Spurdaten::Regelung r; const bool da = p.platzNummer() >= 0 && Spurdaten::liesRegelung (Verzeichnis::kopf().plaetze[p.platzNummer()].kanalUid.lies(), r); if (da != echtDa || std::abs (r.schnitt - echt.schnitt) > 0.04f || std::abs (r.von - echt.von) > 0.04f) { echtDa = da; echt = r; repaint(); } }
     // preview of the compressor and the dynamics after the ride
     const auto* k = leiste.kurve(); std::vector<float> kw { (float) p.wert ("kSchwelle"), (float) p.wert ("kRatio"), (float) p.wert ("kKnie"), (float) erg.gain, (float) p.wert ("gain"), rideAn ? 1.0f : 0.0f, stilleAn ? 1.0f : 0.0f, tab == 3 ? 1.0f : 0.0f };
     if (k != schwankungFuer || kw != schwankungWerte)
@@ -417,7 +418,12 @@ void LevelBedienfeld::zeichne (juce::Graphics& g)
             g.setColour (C::line); g.fillRect (gx, 606, kRechts.getWidth() - 28, 1);
             g.setColour (C::muted); g.setFont (font (12.0f, 1)); g.drawText ("KOMPRESSOR-VORSCHAU", gx, 612, 200, 16, juce::Justification::centredLeft);
             const int x = gx + 3 * ((kRechts.getWidth() - 28) / 5) + 8; g.setFont (font (12.5f));
-            if (schwankung.vorher > 0.05 || schwankung.nachher > 0.05)
+            if (echtDa)              // no estimate any more: Dynamik has told what it takes away
+            {
+                g.setColour (C::muted); g.drawText (U8 ("Dynamik senkt wirklich um"), x, 640, 190, 16, juce::Justification::centredLeft); g.setFont (font (17.0f, 2)); g.setColour (C::value); g.drawText (db (-echt.schnitt) + " dB", x, 660, 90, 22, juce::Justification::centredLeft);
+                g.setFont (font (12.5f)); g.setColour (C::muted); g.drawText ("im Mittel, " + db (-echt.bis) + " bis " + db (-echt.von) + " dB", x, 688, 190, 16, juce::Justification::centredLeft);
+            }
+            else if (schwankung.vorher > 0.05 || schwankung.nachher > 0.05)
             {
                 g.setColour (C::muted); g.drawText (U8 ("Reduktion schwankt um"), x, 640, 180, 16, juce::Justification::centredLeft);
                 g.setFont (font (17.0f, 2)); g.setColour (C::text); g.drawText (db (schwankung.vorher) + " dB", x, 660, 80, 22, juce::Justification::centredLeft);

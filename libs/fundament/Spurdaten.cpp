@@ -46,4 +46,24 @@ std::vector<Daten> alle()
     }
     return v;
 }
+static juce::File regelDatei (const juce::String& id) { return ordner().getChildFile (juce::File::createLegalFileName (id) + ".regel"); }
+juce::Time zuletztGeschrieben (const juce::String& id) { return datei (id).getLastModificationTime(); }
+bool schreibeRegelung (const Regelung& r)
+{
+    if (r.instanzId.isEmpty() || r.kanalUid.isEmpty() || ! ordner().createDirectory()) return false;
+    juce::MemoryOutputStream o; o.writeInt (marke + 1); o.writeInt (fassung); o.writeString (r.instanzId); o.writeString (r.kanalUid); o.writeFloat (r.schnitt); o.writeFloat (r.von); o.writeFloat (r.bis); o.writeInt (r.module); o.writeInt ((int) r.gr.size()); for (auto v : r.gr) o.writeShort (v);
+    juce::TemporaryFile t (regelDatei (r.instanzId)); return t.getFile().replaceWithData (o.getData(), o.getDataSize()) && t.overwriteTargetFileWithTemporary();
+}
+void loescheRegelung (const juce::String& id) { if (id.isNotEmpty()) regelDatei (id).deleteFile(); }
+bool liesRegelung (const juce::String& uid, Regelung& r, juce::Time neuer)
+{
+    if (uid.isEmpty()) return false; bool da = false; juce::Time beste = neuer;
+    for (auto& f : ordner().findChildFiles (juce::File::findFiles, false, "*.regel"))
+    {
+        const auto zeit = f.getLastModificationTime(); if (juce::Time::getCurrentTime() - zeit > juce::RelativeTime::days (7)) { f.deleteFile(); continue; } if (zeit <= beste) continue;
+        juce::MemoryBlock m; if (! f.loadFileAsData (m)) continue; juce::MemoryInputStream i (m, false); if (i.readInt() != marke + 1 || i.readInt() < 1) continue; Regelung q; q.instanzId = i.readString(); q.kanalUid = i.readString(); if (q.kanalUid != uid) continue;
+        q.schnitt = i.readFloat(); q.von = i.readFloat(); q.bis = i.readFloat(); q.module = i.readInt(); const int n = i.readInt(); if (n < 0 || (juce::int64) n * 2 > i.getNumBytesRemaining()) continue; q.gr.resize ((size_t) n); for (auto& v : q.gr) v = i.readShort(); r = std::move (q); beste = zeit; da = true;
+    }
+    return da;
+}
 }

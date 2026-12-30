@@ -4,6 +4,7 @@
 #include "DynBedienfeld.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <iostream>
+#include "dynamikkern/Karte.h"
 using namespace Dynamik; using namespace Dyn;
 int main (int n, char** v)
 {
@@ -19,6 +20,31 @@ int main (int n, char** v)
         for (int k = 0; k + block <= x.getNumSamples(); k += block) { double* c[2] { x.getWritePointer (0, k), x.getWritePointer (1, k) }; juce::AudioBuffer<double> q (c, 2, block); p.processBlock (q, m); }
         b.makeCopyOf (x); pfad (3).deleteFile(); std::unique_ptr<juce::OutputStream> o = pfad (3).createOutputStream(); juce::WavAudioFormat w; const auto s = w.createWriterFor (o, juce::AudioFormatWriterOptions {}.withSampleRate (r->sampleRate).withNumChannels (2).withBitsPerSample (32).withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
         return s != nullptr && s->writeFromAudioSampleBuffer (b, lat, len) ? 0 : 1;
+    }
+    if (n >= 3 && juce::String (v[1]) == "karte")          // DynLabor karte <wav>=<instrument> ...   learns, compares the calculated with the real gain, suggests
+    {
+        for (int i = 2; i < n; ++i)
+        {
+            const auto a = juce::String::fromUTF8 (v[i]); const juce::File d (juce::File::getCurrentWorkingDirectory().getChildFile (a.upToLastOccurrenceOf ("=", false, false))); const auto art = a.fromLastOccurrenceOf ("=", false, false);
+            std::unique_ptr<juce::AudioFormatReader> r (f.createReaderFor (d)); if (r == nullptr) { std::cout << d.getFileName() << ": nicht lesbar\n"; continue; }
+            juce::AudioBuffer<float> b (2, (int) r->lengthInSamples); r->read (&b, 0, b.getNumSamples(), 0, true, true); juce::AudioBuffer<double> x; x.makeCopyOf (b); const double fs = r->sampleRate; const int len = x.getNumSamples();
+            auto sch = std::make_unique<Schreiber>(); sch->bereite (fs); auto t0 = juce::Time::getMillisecondCounterHiRes(); for (int k = 0; k + stueck <= len; k += stueck) { if (k % 480000 < stueck) sch->sorge ((int) (k * 1000.0 / fs)); sch->rechne (x.getReadPointer (0, k), x.getReadPointer (1, k), stueck, k); } const double lernen = juce::Time::getMillisecondCounterHiRes() - t0;
+            Karte k; double u = 0; sch->uebertrage (k, &u); t0 = juce::Time::getMillisecondCounterHiRes(); const auto an = analysiere (k); const double lesen = juce::Time::getMillisecondCounterHiRes() - t0;
+            std::cout << "\n== " << d.getFileNameWithoutExtension() << ", " << k.ms / 1000 << " s: Lernen " << juce::String (lernen / (k.ms * 0.01), 2) << " % Kern, Lesen " << juce::String (lesen, 0) << " ms, gepackt " << (int) packe (k).size() / 1024 << " kB\n   laut " << juce::String (an.laut, 1) << ", Schwankung " << juce::String (an.schwankung, 1) << " (langsam " << juce::String (an.langsam, 1) << "), Anschlaege " << (int) an.anschlaege.size() << ", Abstand " << juce::String (an.abstand, 2) << " s, Anstieg " << juce::String (an.anstieg, 1) << " ms, Ausklang " << juce::String (an.ausklang, 0) << " ms, tiefster Ton " << juce::String (an.tiefsterTon, 1) << " Hz, Bass " << juce::String (an.bassAnteil * 100, 0) << " %, Dichte " << juce::String (an.dichte, 2) << ", Vibrato " << (int) an.vibrato.size() << "\n";
+            const auto pruefe = [&] (const juce::String& name, KettenWerte w)
+            {
+                auto kt = std::make_unique<Kette>(); kt->bereite (fs, {}); std::vector<double> e, g; Vorschau vs; t0 = juce::Time::getMillisecondCounterHiRes(); rechneVoraus (k, an, w, 120, {}, vs); const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+                std::vector<double> sum ((size_t) k.ms, 0.0); std::vector<int> z ((size_t) k.ms, 0); double q[2][stueck]; Takt tk; for (int p = 0; p + stueck <= len; p += stueck) { for (int c = 0; c < 2; ++c) std::copy (x.getReadPointer (c, p), x.getReadPointer (c, p) + stueck, q[c]); kt->rechne (q[0], q[1], stueck, w, nullptr, tk); for (int j = 0; j < stueck; ++j) if (const auto o = (size_t) ((p + j) * 1000.0 / fs); o < sum.size()) { double s = 0; for (int m = 0; m < module; ++m) if ((int) w.m[(size_t) m].f[rArt] == artKompressor) s += std::min (kt->modulKern[m].regelung[0][j], kt->modulKern[m].regelung[1][j]); sum[o] += s; ++z[o]; } }
+                double ma = 0, mg = 0; for (int j = 200; j < k.ms; ++j) if (z[(size_t) j] && k.gehoert (j) && k.pegel (j) > an.laut - 40) { const double s = sum[(size_t) j] / z[(size_t) j]; e.push_back (std::abs (s - vs.gr[(size_t) j])); ma += s - vs.gr[(size_t) j]; mg += s; } if (e.empty()) return; std::sort (e.begin(), e.end()); double m = 0; for (double y : e) m += y;
+                std::cout << "   " << name.paddedRight (' ', 26) << " echt " << juce::String (mg / e.size(), 2) << " dB, Fehler Mittel " << juce::String (m / e.size(), 3) << ", schief " << juce::String (ma / e.size(), 3) << ", 95 % unter " << juce::String (e[e.size() * 95 / 100], 3) << ", groesster " << juce::String (e.back(), 2) << " dB, " << juce::String (ms, 0) << " ms" << (vs.ungefaehr ? ", ungefaehr" : "") << "\n";
+            };
+            for (int vh = 0; vh < vEigen; ++vh) { KettenWerte w; auto& m = w.m[0]; m.f[rVerhalten] = vh; m.f[rThreshold] = an.leise; m.f[rRatio] = 1 - 1 / 3.0; m.f[rAttack] = 5; m.f[rRelease] = 120; pruefe (Dynamik::u (festeSkala (1, rVerhalten).wahltext (vh)), w); }
+            const Klangart* ka = &klangarten().back(); for (auto& q : klangarten()) if (art == q.id) ka = &q;
+            Umstand um; um.fenster = ka->fenster; t0 = juce::Time::getMillisecondCounterHiRes(); const auto vo = schlageVor (k, an, *ka, um); std::cout << "   Vorschlag fuer " << ka->name << " (" << juce::String (juce::Time::getMillisecondCounterHiRes() - t0, 0) << " ms): " << vo.kopf << "\n"; KettenWerte w; size_t nr = 0;
+            for (auto& q : vo.zeilen) { w.m[nr++] = q.werte; std::cout << "   - " << q.titel << ": "; for (int p : { (int) rVerhalten, (int) rThreshold, (int) rRatio, (int) rAttack, (int) rRelease, (int) rHold, (int) rStaerke, (int) rMakeup }) std::cout << festeSkala (1, p).name << " " << festeSkala (1, p).text (q.werte.f[(size_t) p]) << ", "; std::cout << "\n     " << q.grund << "\n"; }
+            if (! vo.zeilen.empty()) { pruefe ("Vorschlag", w); Vorschau vs; um.gemisch = ka->gemisch; rechneVoraus (k, an, w, 120, {}, vs); const auto ur = urteile (k, an, vs, um); std::cout << "   Schwankung " << juce::String (an.schwankung, 1) << " -> " << juce::String (ur.schwankungNach, 1) << ", Punch " << juce::String (ur.vor.punch, 1) << " -> " << juce::String (ur.nach.punch, 1) << ", Crest " << juce::String (ur.vor.crest, 1) << " -> " << juce::String (ur.nach.crest, 1) << ", LUFS " << juce::String (ur.vor.laut, 1) << " -> " << juce::String (ur.nach.laut, 1) << "\n"; for (auto& q : ur.warnungen) std::cout << "   ! " << q.nr << " " << q.text << " [" << q.knopf << "]\n"; for (auto& s : ur.satz) if (! s.empty()) std::cout << "   " << s << "\n"; }
+        }
+        return 0;
     }
     std::cout << "Datei | Preset | dB im Schnitt (aktiv) | haeufig hoechstens (95 %) | Maximum | Scheitel vorher | nachher | gleich laut dB | Last %\n";
     for (int i = 1; i < n; ++i)

@@ -69,6 +69,7 @@ private:
     juce::String meldung; int meldungZeit = 0, takt = 0;
     float anzeigeEin[2] { -100, -100 }, anzeigeAus[2] { -100, -100 }, halteAus = -100; int halten = 0;
     double anzeigeRms = -100;
+    Spurdaten::Regelung echt; bool echtDa = false; juce::uint32 echtGelesen = 0;      // what Spatzelino Dynamik on this track really does
     const void* schwankungFuer = nullptr; std::vector<float> schwankungWerte;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LevelBedienfeld)
 };

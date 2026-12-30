@@ -8,13 +8,13 @@ static juce::String zahl (double v, int stellen) { const auto t = juce::String (
 static juce::String mitZeichen (double v, int stellen) { return (v < 0 ? u ("−") : juce::String ("+")) + zahl (std::abs (v), stellen); }
 static const Skala wegSkala[wege] { { "Weg A", Skala::linear, -60, 12, -6, 1, "dB", nullptr, "Pegel des Parallelwegs. −60 dB ist aus." }, { "Weg B", Skala::linear, -60, 12, -6, 1, "dB", nullptr, "Pegel des Parallelwegs. −60 dB ist aus." }, { "Weg C", Skala::linear, -60, 12, -6, 1, "dB", nullptr, "Pegel des Parallelwegs. −60 dB ist aus." }, { "Weg D", Skala::linear, -60, 12, -6, 1, "dB", nullptr, "Pegel des Parallelwegs. −60 dB ist aus." }, { "Weg E", Skala::linear, -60, 12, -6, 1, "dB", nullptr, "Pegel des Parallelwegs. −60 dB ist aus." } };
 
-Bedienfeld::Bedienfeld (Prozessor& pr) : AudioProcessorEditor (pr), p (pr), inhalt (*this), bild (pr), kurve (pr), reihe (pr), liste (pr)
+Bedienfeld::Bedienfeld (Prozessor& pr) : AudioProcessorEditor (pr), p (pr), inhalt (*this), bild (pr), kurve (pr), reihe (pr), liste (pr), lernseite (pr)
 {
-    p.oeffneBild(); if (! p.pool) p.pool = std::make_unique<juce::ThreadPool> (juce::ThreadPoolOptions().withNumberOfThreads (1)); setLookAndFeel (&Look::shared()); addAndMakeVisible (inhalt); for (auto* c : std::initializer_list<juce::Component*> { &bild, &kurve, &reihe }) inhalt.addAndMakeVisible (c); inhalt.addChildComponent (liste);     // no keyboard focus: the keys belong to Cubase
-    static const char* rn[] = { "Aufgabe", "Module", "Labor" }; static const char* rh[] = { "Fertige Zusammenstellungen nach Instrument und Ziel.", "Die Kette mit den Hauptreglern.", "Jeder Einzelwert eines Moduls." };
-    for (int i = 0; i < 3; ++i) { knopf (reiter[i], rn[i], rh[i], [this, i] { zeige (i); }); reiterLeiste.addAndMakeVisible (reiter[i]); reiter[i].setRadioGroupId (77, juce::dontSendNotification); }
+    p.oeffneBild(); if (! p.pool) p.pool = std::make_unique<juce::ThreadPool> (juce::ThreadPoolOptions().withNumberOfThreads (1)); setLookAndFeel (&Look::shared()); addAndMakeVisible (inhalt); for (auto* c : std::initializer_list<juce::Component*> { &bild, &kurve, &reihe }) inhalt.addAndMakeVisible (c); inhalt.addChildComponent (liste); inhalt.addChildComponent (lernseite);     // no keyboard focus: the keys belong to Cubase
+    static const char* rn[] = { "Aufgabe", "Module", "Labor", "Lernen" }; static const char* rh[] = { "Fertige Zusammenstellungen nach Instrument und Ziel.", "Die Kette mit den Hauptreglern.", "Jeder Einzelwert eines Moduls.", "Was das Plugin über deinen Song weiß: Regelung vorab, Vorschlag und Warnungen." };
+    for (int i = 0; i < 4; ++i) { knopf (reiter[i], rn[i], rh[i], [this, i] { zeige (i); }); reiterLeiste.addAndMakeVisible (reiter[i]); reiter[i].setRadioGroupId (77, juce::dontSendNotification); }
     inhalt.addAndMakeVisible (reiterLeiste);
-    static const char* sn[] = { "Auslöser", "Steuer-EQ", "Kennlinie", "Zeiten", "Stereo", "Ausgang" }; for (int i = 0; i < 6; ++i) { knopf (seiten[i], sn[i], "", [this, i] { zeigeLabor (i); }); seiten[i].setRadioGroupId (77, juce::dontSendNotification); }
+    static const char* sn[] = { "Auslöser", "Steuer-EQ", "Kennlinie", "Zeiten", "Stereo", "Ausgang", "Musik" }; for (int i = 0; i < 7; ++i) { knopf (seiten[i], sn[i], "", [this, i] { zeigeLabor (i); }); seiten[i].setRadioGroupId (77, juce::dontSendNotification); }
     knopf (zurueck, "↶", "Rückgängig", [this] { p.zurueck(); }); knopf (vor, "↷", "Wiederholen", [this] { p.vor(); });
     knopf (ab, "A", "Zwei Speicherplätze. Klick wechselt zwischen A und B. Beim ersten Wechsel startet B als Kopie von A.", [this] { p.wechsleAB(); }); knopf (abKopie, "A→B", "Kopiert das, was du gerade hörst, auf den anderen Platz.", [this] { p.kopiereAB(); });
     knopf (mehr, "Mehr", "Fenstergröße, Kompaktansicht, Zurücksetzen", [this] { mehrMenue(); });
@@ -29,12 +29,12 @@ Bedienfeld::Bedienfeld (Prozessor& pr) : AudioProcessorEditor (pr), p (pr), inha
     hoere (stSignal, "Steuersignal hören", "Darauf hört dieses Modul.", Kette::steuersignal); hoere (ausloeser, "Auslöser hören", "Nur die Stellen, an denen dieses Modul eingreift.", Kette::ausloeser);
     hoere (ausserhalb, "Außerhalb hören", "Das, worauf dieses Modul nicht hört.", Kette::ausserhalb); hoere (modulDiff, "Differenz Modul", "Nur das, was dieses Modul wegnimmt.", Kette::modulDifferenz);
     knopf (lupe, "Lupe", "Halten verdoppelt die Regelung aller Module. So hörst du, was Attack und Release machen, und stellst sie danach fein ein.", {}); lupe.an = [this] { return p.kette.lupe.load(); }; lupe.halten = [this] (bool an) { p.kette.lupe = an; };
-    kurve.bandGewaehlt = [this] { if (kurve.eq) baueFelder(); }; reihe.waehle = [this] (int m) { oeffne (m); }; liste.geladen = [this] { const auto r = p.reihe(); modul = r.empty() ? -1 : r.front(); reihe.offen = modul; baueFelder(); };
+    kurve.bandGewaehlt = [this] { if (kurve.eq) baueFelder(); }; reihe.waehle = [this] (int m) { oeffne (m); }; lernseite.offenesModul = [this] { return modul; }; lernseite.uebernommen = [this] { const auto r = p.reihe(); modul = r.empty() ? -1 : r.front(); reihe.offen = modul; baueFelder(); }; liste.geladen = [this] { const auto r = p.reihe(); modul = r.empty() ? -1 : r.front(); reihe.offen = modul; baueFelder(); };
     tipps.setLookAndFeel (&Look::shared()); p.merkeStand(); p.fensterOffen = true; const auto r = p.reihe(); modul = r.empty() ? -1 : r.front(); reihe.offen = modul;
     setResizable (true, true); if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) breite / hoeheJetzt());
     float m = p.fensterMass.load(); if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) m = juce::jmax (0.5f, juce::jmin (m, 0.9f * (float) d->userArea.getHeight() / (float) hoeheJetzt(), 0.96f * (float) d->userArea.getWidth() / (float) breite));
     setResizeLimits (breite / 2, hoeheJetzt() / 2, breite * 3, hoeheJetzt() * 3); setSize (juce::roundToInt (breite * m), juce::roundToInt ((float) hoeheJetzt() * m));
-    zeige (juce::jlimit (0, 2, p.ansicht.load() == 0 ? (int) moduleSeite : p.ansicht.load() - 1)); startTimerHz (30);
+    zeige (juce::jlimit (0, 3, p.ansicht.load() == 0 ? (int) moduleSeite : p.ansicht.load() - 1)); startTimerHz (30);
 }
 Bedienfeld::~Bedienfeld() { stopTimer(); ++*probeNr; delete dialog.getComponent(); p.fensterOffen = false; p.kette.setzeHoeren (Kette::normal, 0); p.kette.lupe = false; tipps.setLookAndFeel (nullptr); setLookAndFeel (nullptr); }
 int Bedienfeld::hoeheJetzt() const { return p.kompakt.load() ? hoehe - bildHoehe - 10 : hoehe; }
@@ -49,7 +49,7 @@ void Bedienfeld::resized()
     const float m = (float) getWidth() / (float) breite; inhalt.setSize (breite, hoeheJetzt()); inhalt.setTransform (juce::AffineTransform::scale (m)); if (std::abs (m - p.fensterMass.load()) > 0.012f) p.fensterMass = m; ordne();
 }
 void Bedienfeld::paint (juce::Graphics& g) { g.fillAll (C::window); }
-void Bedienfeld::zeige (int a) { p.ansicht = a + 1; if (a == aufgabe && p.kette.hoeren() >= Kette::modulDifferenz) p.kette.setzeHoeren (Kette::normal, 0); if (a == labor && modul < 0) { const auto r = p.reihe(); if (! r.empty()) { modul = r.front(); reihe.offen = modul; } } baueFelder(); }
+void Bedienfeld::zeige (int a) { p.ansicht = a + 1; if ((a == aufgabe || a == lernen) && p.kette.hoeren() >= Kette::modulDifferenz) p.kette.setzeHoeren (Kette::normal, 0); if (a == labor && modul < 0) { const auto r = p.reihe(); if (! r.empty()) { modul = r.front(); reihe.offen = modul; } } baueFelder(); }
 void Bedienfeld::zeigeLabor (int s) { laborSeite = s; baueFelder(); }
 void Bedienfeld::oeffne (int m) { modul = m; reihe.offen = m; if (const int h = p.kette.hoeren(); h >= Kette::modulDifferenz) p.kette.setzeHoeren (m < 0 ? Kette::normal : (Kette::Hoeren) h, juce::jmax (0, m)); baueFelder(); }     // a listening aid follows the open module
 Feld& Bedienfeld::feld (int i) { while (felder.size() <= i) { auto* f = felder.add (new Feld (p)); inhalt.addAndMakeVisible (f); } return *felder[i]; }
@@ -69,7 +69,7 @@ void Bedienfeld::baueFelder()
         auto* q = &p; const int m = modul; const auto text = [q, m] (int k, std::atomic<float> Anzeige::* w) { const double soll = q->f (m, k), ist = (q->kette.modulKern[m].anzeige.*w).load(); return ist > 0 && std::abs (ist - soll) > 0.05 * soll + 0.01 ? u ("jetzt ") + u (festeSkala (artKompressor, k).text (ist)) : juce::String(); };
         att.live = [text] { return text (rAttack, &Anzeige::attack); }; rel.live = [text] { return text (rRelease, &Anzeige::release); };
     };
-    if (a != aufgabe && ganz)
+    if (a != aufgabe && a != lernen && ganz)
     {
         const auto glob = [&] (int k, int x, int y) -> Feld& { auto& f = feld (benutzt++); f.bindeGlobal (k); f.setBounds (x, oben + y, 100, 80); return f; };
         auto& e = glob (gEin, 270, 20); auto& s = glob (gAus, 380, 20); e.gegenlaeufig = &s; s.gegenlaeufig = &e; e.setTooltip (e.getTooltip() + u ("\nAlt und ziehen: Der Ausgang läuft gegen.")); glob (gStaerke, 490, 20); glob (gMix, 600, 20); glob (gBalance, 710, 20); glob (gVorausschau, 820, 20); glob (gOversampling, 270, 115).setSize (150, 76);
@@ -92,6 +92,7 @@ void Bedienfeld::baueFelder()
         if (laborSeite == 0) { ort (extra (zQuelle, 0, 0)); ort (extra (zQuelleMix, 0, 0)); ort (extra (zMidiNote, 0, 0)); ort (extra (zRaster, 0, 0)); ort (extra (zImpuls, 0, 0)); ort (fest (rErkennung, 0, 0)); ort (extra (zFenster, 0, 0)); ort (extra (zSpitzenanteil, 0, 0)); ort (fest (rHoerpunkt, 0, 0)); ort (extra (zRauschen, 0, 0)); ort (extra (zZweiWege, 0, 0)); ort (extra (zGewicht, 0, 0)); ort (extra (zRelease2, 0, 0)); }
         else if (laborSeite == 2) { ort (fest (rThreshold, 0, 0)); ort (fest (rRatio, 0, 0)); ort (extra (zRatioEnde, 0, 0)); ort (fest (rKnee, 0, 0)); ort (extra (zKneeForm, 0, 0)); ort (fest (rReichweite, 0, 0)); ort (extra (zAnhebung, 0, 0)); ort (fest (rStaerke, 0, 0)); }
         else if (laborSeite == 3) { auto& at = ort (fest (rAttack, 0, 0)); auto& re = ort (fest (rRelease, 0, 0)); zeiten (at, re); ort (fest (rHold, 0, 0)); ort (extra (zAttackForm, 0, 0)); ort (extra (zReleaseForm, 0, 0)); ort (extra (zReleaseNote, 0, 0)); ort (extra (zTempoGr, 0, 0)); ort (extra (zGlaettung, 0, 0)); ort (extra (zGedaechtnis, 0, 0)); ort (extra (zStufen, 0, 0)); ort (extra (zMaterial, 0, 0)); ort (extra (zAttackMin, 0, 0)); ort (extra (zAttackMax, 0, 0)); ort (extra (zReleaseMin, 0, 0)); ort (extra (zReleaseMax, 0, 0)); }
+        else if (laborSeite == 6) { ort (extra (zPause, 0, 0)); ort (extra (zVerzug, 0, 0)); ort (extra (zGleich, 0, 0)); ort (extra (zGleichZeit, 0, 0)); ort (extra (zTonFenster, 0, 0)); ort (extra (zVibrato, 0, 0)); }
         else if (laborSeite == 4) { ort (fest (rWirk, 0, 0)); ort (fest (rKopplung, 0, 0)); ort (extra (zKopplungArt, 0, 0)); ort (extra (zKopplungAnschlag, 0, 0)); ort (extra (zKreuz, 0, 0)); ort (extra (zKopplungLow, 0, 0)); ort (extra (zKopplungHigh, 0, 0)); ort (extra (zMakeupSeite, 0, 0)); }
         else if (laborSeite == 5) { ort (fest (rMakeup, 0, 0)); ort (fest (rMix, 0, 0)); ort (extra (zMischart, 0, 0)); ort (extra (zTrocken, 0, 0)); ort (extra (zWeg, 0, 0)); ort (extra (zTrockenLow, 0, 0)); ort (extra (zTrockenHigh, 0, 0)); }
         else
@@ -105,13 +106,13 @@ void Bedienfeld::baueFelder()
 }
 void Bedienfeld::ordne()
 {
-    const int a = p.ansicht.load() - 1; const bool k = p.kompakt.load(), ganz = modul < 0; const int oben = k ? 374 - bildHoehe - 10 : 374;
-    reiterLeiste.setBounds (300, 14, 280, 34); for (int i = 0; i < 3; ++i) { reiter[i].setBounds (i * 92, 0, 90, 34); reiter[i].setToggleState (i == a, juce::dontSendNotification); }
+    const int a0 = p.ansicht.load() - 1, a = a0 == lernen ? (int) aufgabe : a0; const bool k = p.kompakt.load(), ganz = modul < 0; const int oben = k ? 374 - bildHoehe - 10 : 374;
+    reiterLeiste.setBounds (282, 14, 312, 34); for (int i = 0; i < 4; ++i) { reiter[i].setBounds (i * 78, 0, 76, 34); reiter[i].setToggleState (i == a0, juce::dontSendNotification); }
     zurueck.setBounds (606, 15, 34, 32); vor.setBounds (644, 15, 34, 32); ab.setBounds (690, 15, 34, 32); abKopie.setBounds (728, 15, 54, 32); diff.setBounds (806, 15, 92, 32); vergleich.setBounds (904, 15, 98, 32); mehr.setBounds (1018, 15, 82, 32);
     bild.setVisible (a != aufgabe && ! k); bild.setBounds (20, 60, 1080, bildHoehe); songKnopf.setBounds (864, 68, 94, 24); haltKnopf.setBounds (962, 68, 74, 24); songKnopf.setVisible (bild.isVisible()); haltKnopf.setVisible (bild.isVisible()); songKnopf.toFront (false); haltKnopf.toFront (false);
-    liste.setVisible (a == aufgabe); liste.setBounds (20, 60, 1080, hoeheJetzt() - 60 - 106); reihe.setBounds (20, a == aufgabe ? hoeheJetzt() - 98 : oben - 68, 1080, 58);
+    liste.setVisible (a0 == aufgabe); liste.setBounds (20, 60, 1080, hoeheJetzt() - 60 - 106); lernseite.setVisible (a0 == lernen); lernseite.setBounds (liste.getBounds()); reihe.setBounds (20, a == aufgabe ? hoeheJetzt() - 98 : oben - 68, 1080, 58);
     const bool m = a != aufgabe && ! ganz, l = a == labor && m; kurve.setVisible (m); if (kurve.eq) kurve.setBounds (270, oben + 44, 818, 192); else kurve.setBounds (270, oben + (l ? 50 : 16), 214, 214);
-    for (int i = 0; i < 6; ++i) { seiten[i].setVisible (l); seiten[i].setBounds (270 + i * 100, oben + 10, 98, 28); seiten[i].setToggleState (i == laborSeite, juce::dontSendNotification); }
+    for (int i = 0; i < 7; ++i) { seiten[i].setVisible (l); seiten[i].setBounds (270 + i * 100, oben + 10, 98, 28); seiten[i].setToggleState (i == laborSeite, juce::dontSendNotification); }
     int y = oben + 176; for (auto* b : { static_cast<juce::TextButton*> (&stSignal), static_cast<juce::TextButton*> (&ausloeser), static_cast<juce::TextButton*> (&modulDiff), static_cast<juce::TextButton*> (&ausserhalb) }) b->setVisible (m);
     stSignal.setBounds (36, y, 108, 28); ausserhalb.setBounds (148, y, 108, 28); y += 34; ausloeser.setBounds (36, y, 108, 28); modulDiff.setBounds (148, y, 108, 28); y += 34; lupe.setBounds (36, y, 108, 28); makeup.setBounds (148, y, 108, 28); y += 34; oeffnen.setBounds (36, y, 220, 28); lupe.setVisible (m); makeup.setVisible (m);
     oeffnen.setVisible (m && ! l); bassHilfe.setBounds (270, oben + (l ? 288 : 290), 214, 26);
@@ -121,7 +122,7 @@ void Bedienfeld::male (juce::Graphics& g)
 {
     const int a = p.ansicht.load() - 1; const bool ganz = modul < 0; const int oben = p.kompakt.load() ? 374 - bildHoehe - 10 : 374; const float o = (float) oben;
     g.setFont (Look::font (20, 2)); g.setColour (C::text); g.drawText ("Dynamik", 22, 12, 110, 38, Justification::centredLeft); g.setFont (Look::font (13.5f)); g.setColour (C::muted); g.drawFittedText (p.spurname(), 118, 13, 170, 38, Justification::centredLeft, 1, 0.8f);
-    if (a == aufgabe) return;
+    if (a == aufgabe || a == lernen) return;
     Look::card (g, Rechteck (20, o, 1080, 330)); g.setFont (Look::font (12.5f)); for (auto& [t, r] : titel) { g.setColour (C::muted); g.drawText (t, r, Justification::left); }
     if (ganz)
     {
@@ -161,6 +162,7 @@ void Bedienfeld::timerCallback()
     if (kurve.isVisible() && uhr % 2 == 0) { const auto& q = p.kette.modulKern[juce::jmax (0, modul)].anzeige; const float s = kurve.eq ? 0 : q.pegel.load() + 7 * q.gr.load(); if (std::abs (s - kurvePunkt) > 0.1f) { kurvePunkt = s; kurve.repaint(); } }
     for (int i = 0; i < benutzt; ++i) felder[i]->pruefe();
     if (uhr % 3 != 0) return;
+    if (lernseite.isVisible()) lernseite.takt(); { int m1 = 0; double t1 = 0; if (p.lern->holeSchwelle (m1, t1) && p.art (m1) != artLeer) { p.setzeRegler (modulRegler (m1, rThreshold), t1); p.merkeStand(); } }
     if (modul >= 0 && p.art (modul) == artLeer) { const auto r = p.reihe(); oeffne (r.empty() ? -1 : r.front()); }
     const int v = modul >= 0 ? (int) p.f (modul, rVerhalten) + 100 * modul : -1; if (v != module0) { module0 = v; baueFelder(); }       // other values are grey now
     // which listening aid is on
@@ -172,7 +174,7 @@ void Bedienfeld::timerCallback()
         juce::String s; if (modul >= 0) { const auto w = p.modulWerte (modul); double q = 0; int i = 1; for (double v1 : w.f) q += v1 * i++; for (double v1 : w.z) q += v1 * i++; s << q; } if (s != kurveFuer) { kurveFuer = s; kurve.repaint(); }
     }
     if (uhr % 15 != 0) return;
-    if (modul >= 0) { satz = p.art (modul) != artLeer && p.f (modul, rRatio) > 0 ? bild.zusammenfassung (modul) : juce::String(); const auto w = p.modulWerte (modul); juce::String s; for (double q : w.f) s << q << "|"; for (double q : w.z) s << q << "|"; s << (int) p.tempo.load() << "|" << p.tiefsterTon.load(); if (s != probeFuer && ! juce::ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown()) { probeFuer = s; rechneProbe(); } }
+    if (modul >= 0) { satz = p.art (modul) != artLeer && p.f (modul, rRatio) > 0 ? bild.zusammenfassung (modul) : juce::String(); if (const auto e = p.lern->stand(); e && e->vorschau && ! e->urteil.satz[modul].empty() && p.f (modul, rRatio) > 0 && gleicheRegelung (e->vorschau->werte, p.kettenWerte())) satz = u ("Im Song: ") + u (e->urteil.satz[modul]); const auto w = p.modulWerte (modul); juce::String s; for (double q : w.f) s << q << "|"; for (double q : w.z) s << q << "|"; s << (int) p.tempo.load() << "|" << p.tiefsterTon.load(); if (s != probeFuer && ! juce::ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown()) { probeFuer = s; rechneProbe(); } }
     if (! juce::ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown() && ! p.laeuft.load()) p.merkeStand();
     bool level = false; juce::String t = satz; t << p.spurname() << p.arbeitspegel (level) << (int) level << (int) p.ungueltig.load() << p.lerntController() << kurveFuer; if (modul < 0) t << p.latenzPlay() << p.feinText() << uhr / 30;
     if (t != gemalt) { gemalt = t; inhalt.repaint(); }

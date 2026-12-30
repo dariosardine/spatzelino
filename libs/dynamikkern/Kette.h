@@ -27,6 +27,7 @@ struct KettenWerte
     KettenWerte();
 };
 
+struct Gelerntes;
 class Kette
 {
 public:
@@ -39,6 +40,8 @@ public:
     // One piece, at most 64 samples. sc: four channels of the two sidechain inputs or nullptr. In place.
     void rechne (double* l, double* r, int n, const KettenWerte&, const double* const* sc, const Takt&);
 
+    // What the learned song says for the next piece. ms: place of the first sample at the input. gilt: the map still fits to what arrives.
+    void fuehre (const Gelerntes*, double ms, double msJeSample, bool gilt, double versatzDb) noexcept;
     void setzeHoeren (Hoeren h, int modul) noexcept { sollHoeren.store (h); hoerModul.store (modul); }
     int hoeren() const noexcept { return sollHoeren.load(); }
     bool hoertGerade (int h, int modul) const noexcept { return sollHoeren.load() == h && (h < modulDifferenz || hoerModul.load() == modul); }

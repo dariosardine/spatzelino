@@ -37,17 +37,20 @@ enum Zusatz { zFenster, zSpitzenanteil, zZweiWege, zGewicht, zRelease2, zKneeFor
               zKopplungArt, zKopplungAnschlag, zKreuz, zKopplungLow, zKopplungHigh,
               zQuelle, zQuelleMix, zMidiNote, zRaster, zImpuls, zGlockeHz, zGlockeDb, zGlockeQ, zNeigung, zKurve, zRauschen, zEqAn,
               zMischart, zTrocken, zTrockenLow, zTrockenHigh, zMakeupSeite, zWeg,
-              zEq, zEnde = zEq + eqBaender * 6 };
+              zEq, zEqEnde = zEq + eqBaender * 6,
+              zPause = zEqEnde, zVerzug, zGleich, zGleichZeit, zTonFenster, zVibrato, zEnde };     // stage 2; new ones only behind the end
 enum EqTeil { eTyp, eHz, eDb, eQ, eFlanke, eKanal };
 enum EqTyp { eqAus, eqLowCut, eqHighCut, eqLowShelf, eqHighShelf, eqGlocke, eqNotch, eqBandpass, eqNeigung, eqAllpass };
 enum Quelle { qEigen = 0, qModul = 1, qSidechain1 = 13, qSidechain2 = 14, qMidi = 15, qRaster = 16 };
 enum Verhalten { vSauber, vVielseitig, vGeschmeidig, vDruckvoll, vRoehrenOpto, vRoehre, vKlassisch, vOpto, vStimme, vMastering, vBus, vPumpen, vEigen, vAnzahl };
 
+enum Betrieb { bLive, bGelernt, bBeste, bGemischt };
 enum Global { gEin, gAus, gBypass, gBetrieb, gVorausschau, gStaerke, gMix, gBudget, gOversampling, gWeichheit, gDichte, gAnschlag, gAusklang, gRuhe, gSchaerfe, gFaerbung,
               gLautheit, gDifferenz, gSeite, gBalance, gObergrenze, gRes1, gRes2, gRes3, globale };
 
 const Skala& festeSkala (int art, int fest);     // scale of a fixed module parameter for this kind of module
 const Skala& zusatzSkala (int zusatz);
+inline bool istEq (int zusatz) { return zusatz >= zEq && zusatz < zEqEnde; }
 const Skala& globalSkala (int global);
 bool globalBenutzt (int global);                 // the others belong to later stages
 bool festBenutzt (int art, int fest);

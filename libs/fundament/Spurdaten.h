@@ -24,5 +24,11 @@ namespace Spurdaten
     bool schreibe (const Daten&);
     void loesche (const juce::String& instanzId);
     bool lies (const juce::File&, Daten&);
+    // What the dynamics plugin of a track really takes away, for the preview in Level
+    struct Regelung { juce::String instanzId, kanalUid; float schnitt = 0, von = 0, bis = 0; int module = 0; std::vector<std::int16_t> gr; };     // dB on average, 5 % and 95 % of the sounding parts; 100 per second in 0.01 dB
+    bool schreibeRegelung (const Regelung&);
+    void loescheRegelung (const juce::String& instanzId);
+    bool liesRegelung (const juce::String& kanalUid, Regelung&, juce::Time neuerAls = {});      // false = none or nothing newer
+    juce::Time zuletztGeschrieben (const juce::String& instanzId);
     std::vector<Daten> alle();                   // files older than a week are leftovers and get removed
 }

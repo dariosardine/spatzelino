@@ -36,6 +36,14 @@ public:
     bool trockenGefiltert() const noexcept { return trockenFilter.anzahl() > 0; }
     void filtereTrocken (double& a, double& b) noexcept { trockenFilter.rechne (a, b, false); }
     const ModulWerte& werte() const noexcept { return w; }
+    // ---- what the learned song knows, set for every piece
+    struct Fuehrung
+    {
+        double halbeSchwingung = 0; bool vibrato = false;                  // ms of the note that sounds now, 0 = unknown
+        const float* kurve = nullptr; int kurveN = 0; double pos = 0, jeSample = 0, versatzDb = 0;   // learned gain in dB per ms without "Stärke"; place in ms; live level against the map
+        bool gilt = false;                                                 // the curve decides, otherwise the live movement
+    } fuehrung;
+    bool vorschau = false; double vorschauF[2] { 1, 1 };                   // calculating ahead: the signal is only a model, these factors stand for the filters
     Anzeige anzeige; bool immerRechnen = false;  // also without a curve, when somebody listens to the control signal
     static void baueFilter (const ModulWerte&, double fs, SteuerFilter&);   // everything in front of the detector
     double statisch (double pegel) const noexcept { return begrenze (linie (pegel) * w.f[rStaerke] * 0.01); }   // for the picture of the curve
@@ -43,7 +51,7 @@ public:
 private:
     std::vector<double> speicher;
     struct Messung { double rms = 0, avg = 0; ZwischenSpitze zs; };
-    struct Kanal { Messung m; Bewegung b[2]; double glatt = 0, s2 = 0, s3 = 0, g = 0, aus = 0; Fenster f[2]; };
+    struct Kanal { Messung m; Bewegung b[2]; double glatt = 0, s2 = 0, s3 = 0, g = 0, aus = 0, merk = 0; Fenster f[2]; };
     double pegel (Kanal&, double x, double& spitze) noexcept;
     double bewege (Kanal&, double z, double zSpitze) noexcept;
     double begrenze (double g) const noexcept { return std::clamp (g, -w.f[rReichweite], w.z[zAnhebung]); }
@@ -59,6 +67,7 @@ private:
     double pk = 0, rm = 0, cCrest = 0; int zaehler = 0;                    // follows the material
     double schnell = -200, langsam = -200;                                 // coupling for transients
     std::uint32_t notenAlt[128] {}; bool notenBereit = false; double impuls = 0, impulsStaerke = 1; std::uint32_t zufall = 1;
+    double pause = -200, mitte = -18, cMitte = 0, ruhig[2] { -200, -200 }, cRuhig = 0, vibratoIst = 0, cVibrato = 0, cMerk = 0, lernIst = 0, cLern = 0, halbIst = 0, holdFest = 0, lernWert = 0;
     Gleiter makeup[2], mix, trockenPegel, staerke; int wirk = 0;
 };
 
