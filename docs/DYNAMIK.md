@@ -77,6 +77,9 @@ Alle Zahlen kommen aus `DynamikKernTests` und `DynamikTests`, zusammen 98 Prüfu
 
 ## Etappe 2 gemessen (30.12.2026)
 
+**In Cubase Pro 15:** Projekt aus Etappe 1 klingt Bit für Bit gleich. Beim Export gelernt, Vorschlag, Betrieb „Gelernt“: zwei Exporte und ein dritter nach Schließen und Öffnen des Projekts sind Bit für Bit gleich. 12 Sekunden abgespielt. „Beste Kurve“, „Gemischt“, die Anzeige in Level und viele Spuren gleichzeitig sind dort noch nicht geprüft.
+
+
 20 Ausschnitte echter Spuren, Threshold beim leisesten Zehntel, 3:1, 5 ms, 120 ms. Abweichung der vorausberechneten von der echten Regelung, 95 % der Zeit liegen darunter:
 
 | Verhalten | Mitte der 20 Spuren | schlechteste Spur |
