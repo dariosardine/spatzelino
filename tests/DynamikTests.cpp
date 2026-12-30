@@ -57,6 +57,12 @@ int main (int n, char** v)
     {   // many instances
         std::vector<std::unique_ptr<Prozessor>> l; const auto vorlagen = Vorlagen::alle(); for (int i = 0; i < 43; ++i) { l.push_back (std::make_unique<Prozessor>()); auto& p = *l.back(); p.setPlayHead (&k); Vorlagen::lade (p, vorlagen[0]); p.pruefeBau(); p.prepareToPlay (44100, 1024); } juce::AudioBuffer<float> x; x.makeCopyOf (musik (5)); const auto t = juce::Time::getMillisecondCounterHiRes(); for (auto& p : l) spiele (*p, k, x, 1024); std::cout << "       43 Instanzen mit je zwei Kompressoren: " << juce::String ((juce::Time::getMillisecondCounterHiRes() - t) / 1000 / (x.getNumSamples() / 44100.0) * 100, 1) << " % eines Kerns" << std::endl;
     }
+    {   // drawing: a window that draws too slowly keeps the host from closing it
+        Prozessor p; p.setPlayHead (&k); p.prepareToPlay (48000, 512); for (auto& x : Vorlagen::alle()) if (x.name == "Lead Vocal, Pop") Vorlagen::lade (p, x);
+        std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor()); juce::AudioBuffer<float> x; x.makeCopyOf (musik (8)); spiele (p, k, x); juce::Image bild (juce::Image::ARGB, e->getWidth(), e->getHeight(), true); std::cout << "       Zeichnen in ms:";
+        const auto zeit = [&] (juce::Component& c) { const auto t = juce::Time::getMillisecondCounterHiRes(); for (int i = 0; i < 20; ++i) { juce::Graphics g (bild); c.paintEntireComponent (g, true); } return (juce::Time::getMillisecondCounterHiRes() - t) / 20; };
+        std::cout << " alles " << juce::String (zeit (*e), 1); for (auto* c : e->getChildComponent (0)->getChildren()) if (c->isVisible() && c->getWidth() > 200) std::cout << ", " << c->getWidth() << "x" << c->getHeight() << " " << juce::String (zeit (*c), 2); std::cout << std::endl;
+    }
     if (n > 1)
     {
         const auto o = juce::File::getCurrentWorkingDirectory().getChildFile (juce::String::fromUTF8 (v[1])); o.createDirectory(); Prozessor p; p.setPlayHead (&k); p.setProcessingPrecision (juce::AudioProcessor::doublePrecision); p.prepareToPlay (48000, 512); if (p.platzNummer() >= 0) Verzeichnis::kopf().plaetze[p.platzNummer()].kanalName.schreibe ("Lead Vocal Klimax");

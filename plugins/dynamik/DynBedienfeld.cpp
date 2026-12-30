@@ -30,13 +30,13 @@ Bedienfeld::Bedienfeld (Prozessor& pr) : AudioProcessorEditor (pr), p (pr), inha
     hoere (ausserhalb, "Außerhalb hören", "Das, worauf dieses Modul nicht hört.", Kette::ausserhalb); hoere (modulDiff, "Differenz Modul", "Nur das, was dieses Modul wegnimmt.", Kette::modulDifferenz);
     knopf (lupe, "Lupe", "Halten verdoppelt die Regelung aller Module. So hörst du, was Attack und Release machen, und stellst sie danach fein ein.", {}); lupe.an = [this] { return p.kette.lupe.load(); }; lupe.halten = [this] (bool an) { p.kette.lupe = an; };
     kurve.bandGewaehlt = [this] { if (kurve.eq) baueFelder(); }; reihe.waehle = [this] (int m) { oeffne (m); }; liste.geladen = [this] { const auto r = p.reihe(); modul = r.empty() ? -1 : r.front(); reihe.offen = modul; baueFelder(); };
-    p.merkeStand(); p.fensterOffen = true; const auto r = p.reihe(); modul = r.empty() ? -1 : r.front(); reihe.offen = modul;
+    tipps.setLookAndFeel (&Look::shared()); p.merkeStand(); p.fensterOffen = true; const auto r = p.reihe(); modul = r.empty() ? -1 : r.front(); reihe.offen = modul;
     setResizable (true, true); if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) breite / hoeheJetzt());
     float m = p.fensterMass.load(); if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) m = juce::jmax (0.5f, juce::jmin (m, 0.9f * (float) d->userArea.getHeight() / (float) hoeheJetzt(), 0.96f * (float) d->userArea.getWidth() / (float) breite));
     setResizeLimits (breite / 2, hoeheJetzt() / 2, breite * 3, hoeheJetzt() * 3); setSize (juce::roundToInt (breite * m), juce::roundToInt ((float) hoeheJetzt() * m));
     zeige (juce::jlimit (0, 2, p.ansicht.load() == 0 ? (int) moduleSeite : p.ansicht.load() - 1)); startTimerHz (30);
 }
-Bedienfeld::~Bedienfeld() { stopTimer(); ++*probeNr; delete dialog.getComponent(); p.fensterOffen = false; p.kette.setzeHoeren (Kette::normal, 0); p.kette.lupe = false; setLookAndFeel (nullptr); }
+Bedienfeld::~Bedienfeld() { stopTimer(); ++*probeNr; delete dialog.getComponent(); p.fensterOffen = false; p.kette.setzeHoeren (Kette::normal, 0); p.kette.lupe = false; tipps.setLookAndFeel (nullptr); setLookAndFeel (nullptr); }
 int Bedienfeld::hoeheJetzt() const { return p.kompakt.load() ? hoehe - bildHoehe - 10 : hoehe; }
 void Bedienfeld::knopf (juce::TextButton& b, const char* t, const char* h, std::function<void()> f) { inhalt.addAndMakeVisible (b); b.setButtonText (u (t)); b.setTooltip (u (h)); b.setWantsKeyboardFocus (false); if (f) b.onClick = std::move (f); }
 void Bedienfeld::hoere (Knopf& b, const char* t, const char* h, int art)
@@ -159,7 +159,12 @@ void Bedienfeld::rechneProbe (bool sofort)
 }
 void Bedienfeld::timerCallback()
 {
-    ++uhr; if (bild.isVisible() && (! bild.ganzerSong || uhr % 10 == 0)) bild.repaint(); reihe.repaint(); if (kurve.isVisible()) kurve.repaint(); for (int i = 0; i < benutzt; ++i) felder[i]->pruefe();
+    ++uhr;
+    // draws only what has changed: a queue full of repaints keeps Cubase from reacting
+    if (bild.isVisible() && (bild.ganzerSong ? uhr % 15 == 0 : uhr % 2 == 0 && bild.neues())) bild.repaint();
+    if (uhr % 3 == 0) { float s = p.kette.grGesamt.load(); for (int m : p.reihe()) s += (float) (m + 2) * p.kette.modulKern[m].anzeige.gr.load() + (float) p.f (m, rAn) + (float) p.f (m, rVerhalten) * 3; if (std::abs (s - reiheStand) > 0.02f) { reiheStand = s; reihe.repaint(); } }
+    if (kurve.isVisible() && uhr % 2 == 0) { const auto& q = p.kette.modulKern[juce::jmax (0, modul)].anzeige; const float s = kurve.eq ? 0 : q.pegel.load() + 7 * q.gr.load(); if (std::abs (s - kurvePunkt) > 0.1f) { kurvePunkt = s; kurve.repaint(); } }
+    for (int i = 0; i < benutzt; ++i) felder[i]->pruefe();
     if (uhr % 3 != 0) return;
     if (modul >= 0 && p.art (modul) == artLeer) { const auto r = p.reihe(); oeffne (r.empty() ? -1 : r.front()); }
     const int v = modul >= 0 ? (int) p.f (modul, rVerhalten) + 100 * modul : -1; if (v != module0) { module0 = v; baueFelder(); }       // other values are grey now
@@ -168,10 +173,14 @@ void Bedienfeld::timerCallback()
     zurueck.setEnabled (p.kannZurueck()); vor.setEnabled (p.kannVor()); ab.setButtonText (p.abPlatz() ? "B" : "A"); abKopie.setButtonText (p.abPlatz() ? u ("B→A") : u ("A→B")); einsingen.setToggleState (p.einsingen.load(), juce::dontSendNotification); polL.setToggleState (p.polLinks.load(), juce::dontSendNotification); polR.setToggleState (p.polRechts.load(), juce::dontSendNotification); songKnopf.setToggleState (bild.ganzerSong, juce::dontSendNotification); haltKnopf.setToggleState (bild.steht, juce::dontSendNotification);
     if (p.makeupModul() == modul && modul >= 0) makeup.setButtonText (p.laeuft.load() ? "Fertig: " + mitZeichen (p.makeupBisher(), 1) : juce::String ("Song abspielen")); else makeup.setButtonText ("Makeup messen");
     bassHilfe.setVisible (modul >= 0 && p.ansicht.load() - 1 == moduleSeite && probe.da && probe.hold > 0 && p.f (modul, rRatio) > 0); if (bassHilfe.isVisible()) bassHilfe.setButtonText (u ("Hold ") + zahl (probe.hold, 1) + " ms: " + zahl (probe.klirrHold, 1) + " %");
+    {   // any value moved, by hand or by automation
+        juce::String s; if (modul >= 0) { const auto w = p.modulWerte (modul); double q = 0; int i = 1; for (double v1 : w.f) q += v1 * i++; for (double v1 : w.z) q += v1 * i++; s << q; } if (s != kurveFuer) { kurveFuer = s; kurve.repaint(); }
+    }
     if (uhr % 15 != 0) return;
     if (modul >= 0) { satz = p.art (modul) != artLeer && p.f (modul, rRatio) > 0 ? bild.zusammenfassung (modul) : juce::String(); const auto w = p.modulWerte (modul); juce::String s; for (double q : w.f) s << q << "|"; for (double q : w.z) s << q << "|"; s << (int) p.tempo.load() << "|" << p.tiefsterTon.load(); if (s != probeFuer && ! juce::ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown()) { probeFuer = s; rechneProbe(); } }
     if (! juce::ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown() && ! p.laeuft.load()) p.merkeStand();
-    inhalt.repaint();
+    bool level = false; juce::String t = satz; t << p.spurname() << p.arbeitspegel (level) << (int) level << (int) p.ungueltig.load() << p.lerntController() << kurveFuer; if (modul < 0) t << p.latenzPlay() << p.feinText() << uhr / 30;
+    if (t != gemalt) { gemalt = t; inhalt.repaint(); }
 }
 void Bedienfeld::mehrMenue()
 {

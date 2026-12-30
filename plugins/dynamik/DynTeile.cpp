@@ -77,7 +77,7 @@ void Feld::tippe()
 }
 void Feld::waehle()
 {
-    juce::PopupMenu m; const int jetzt = (int) b.lies(); for (int i = 0; i < b.skala->anzahl(); ++i) m.addItem (i + 1, u (b.skala->wahltext (i)), true, i == jetzt);
+    juce::PopupMenu m; m.setLookAndFeel (&Look::shared()); const int jetzt = (int) b.lies(); for (int i = 0; i < b.skala->anzahl(); ++i) m.addItem (i + 1, u (b.skala->wahltext (i)), true, i == jetzt);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMinimumWidth (getWidth()), [this, s = juce::Component::SafePointer<Feld> (this)] (int r) { if (s && r > 0) { anfang(); setze (r - 1); ende(); p.merkeStand(); } });
 }
 void Feld::menue()
@@ -106,27 +106,29 @@ void Bild::paint (juce::Graphics& g)
     for (int i = 0; i <= 3; ++i) { const float y = regel.getY() + regel.getHeight() * (float) i / 3; g.setColour (C::line.withAlpha (0.7f)); g.drawHorizontalLine ((int) y, regel.getX(), regel.getRight()); g.setColour (C::muted); g.drawText (i == 0 ? "0 dB" : u ("−") + zahl (umfang * i / 3, umfang < 20 && i < 3 ? 0 : 0), Rechteck (regel.getRight() + 5, y - 7, 44, 14), Justification::centredLeft); }
     for (double d : { 0.0, -20.0, -40.0 }) g.drawText (zahl (d, 0), Rechteck (welle.getRight() + 5, welle.getY() + welle.getHeight() * (float) (d / unten) - 7, 44, 14), Justification::centredLeft);
     if (! steht) gehalten = p.spalte.load (std::memory_order_acquire);
-    const std::int64_t bis = gehalten, zeigen = std::max<std::int64_t> (8, (std::int64_t) (sekunden * Prozessor::jeSekunde)); const int w = (int) f.getWidth(); const double jePixel = (double) zeigen / w;
-    juce::Path pe, pa, summe, mod[module]; bool offen = false, moduleDa[module] {}; for (int m = 0; m < module; ++m) moduleDa[m] = p.art (m) != artLeer; double tiefste = 0; float tiefX = 0;
-    const auto yW = [&] (float db) { return welle.getY() + welle.getHeight() * (float) juce::jlimit (0.0, 1.0, db / unten); }; const auto yG = [&] (double gr) { return regel.getY() + regel.getHeight() * (float) juce::jlimit (0.0, 1.0, -gr / umfang); };
-    std::vector<juce::Point<float>> rueck;
-    // columns sit on fixed places of the song, otherwise the picture flickers while scrolling
-    const std::int64_t raster = std::max<std::int64_t> (1, (std::int64_t) std::floor (jePixel)); const std::int64_t anfang = std::max<std::int64_t> (std::max<std::int64_t> (0, bis - Prozessor::spalten + 64), bis - zeigen) / raster * raster;
-    for (std::int64_t i = anfang; i + raster <= bis; i += raster)
+    // Drawn column by column into a picture of its own. Long outlines are so slow in Direct2D that Cubase no longer gets to closing the window.
+    const float sk = juce::jlimit (0.5f, 3.0f, g.getInternalContext().getPhysicalPixelScaleFactor()); const int w = juce::jmax (1, juce::roundToInt (f.getWidth() * sk)), h = juce::jmax (1, juce::roundToInt ((regel.getBottom() - welle.getY()) * sk));
+    if (puffer.getWidth() != w || puffer.getHeight() != h) puffer = juce::Image (juce::Image::ARGB, w, h, true, juce::SoftwareImageType()); else puffer.clear (puffer.getBounds());
+    const std::int64_t bis = gehalten, zeigen = std::max<std::int64_t> (8, (std::int64_t) (sekunden * Prozessor::jeSekunde)); const double jePixel = (double) zeigen / w; bool moduleDa[module] {}; for (int m = 0; m < module; ++m) moduleDa[m] = p.art (m) != artLeer;
+    const float hw = welle.getHeight() * sk, y0 = (regel.getY() - welle.getY()) * sk, hr = regel.getHeight() * sk; double tiefste = 0; float tiefX = 0; bool offen = false;
     {
-        float e = -200, a = -200, s = 0, mm[module] {}; for (std::int64_t k = i; k < i + raster; ++k) { const auto& c = bild[k % Prozessor::spalten]; e = juce::jmax (e, c.ein.load()); a = juce::jmax (a, c.aus.load()); s = juce::jmin (s, c.gr.load()); for (int m = 0; m < module; ++m) if (moduleDa[m]) mm[m] = juce::jmin (mm[m], c.m[m].load()); }
-        const float x = f.getRight() - (float) ((double) (bis - i) / jePixel); if (x < f.getX()) continue;
-        if (! offen) { pe.startNewSubPath (x, welle.getBottom()); summe.startNewSubPath (x, yG (s)); pa.startNewSubPath (x, yW (a)); for (int m = 0; m < module; ++m) if (moduleDa[m]) mod[m].startNewSubPath (x, regel.getY()); offen = true; }
-        pe.lineTo (x, yW (e)); pa.lineTo (x, yW (a)); summe.lineTo (x, yG (s)); for (int m = 0; m < module; ++m) if (moduleDa[m]) mod[m].lineTo (x, yG (mm[m])); if (s < tiefste) { tiefste = s; tiefX = x; } rueck.push_back ({ x, 0 });
+        juce::Image::BitmapData d (puffer, juce::Image::BitmapData::readWrite);
+        const auto strich = [&d, h] (int x, float oben, float unten, juce::Colour c) { const int a = std::max (0, (int) std::floor (oben)), z = std::min (h - 1, (int) std::ceil (unten) - 1); const auto roh = c.getPixelARGB(); for (int y = a; y <= z; ++y) { const float deckt = std::min ((float) y + 1, unten) - std::max ((float) y, oben); auto* q = reinterpret_cast<juce::PixelARGB*> (d.getPixelPointer (x, y)); if (deckt >= 1) q->blend (roh); else if (deckt > 0) q->blend (roh, (juce::uint32) (deckt * 255)); } };
+        const auto yW = [&] (float db) { return hw * (float) juce::jlimit (0.0, 1.0, db / unten); }; const auto yG = [&] (float gr) { return y0 + hr * (float) juce::jlimit (0.0, 1.0, -gr / umfang); };
+        // several columns per pixel: fixed places of the song, otherwise the picture flickers while scrolling
+        const std::int64_t raster = std::max<std::int64_t> (1, (std::int64_t) std::floor (jePixel)), erste = std::max<std::int64_t> (0, bis - Prozessor::spalten + 64); float va = -1, vs = -1; const float dick = 1.6f * sk; const juce::Colour grau (0xff3a4056), hell = C::text.withAlpha (0.55f);
+        for (int x = 0; x < w; ++x)
+        {
+            const auto bisHier = bis - (std::int64_t) ((w - 1 - x) * jePixel); const std::int64_t i0 = std::max (erste, (bisHier - raster) / raster * raster), i1 = std::min (bis, i0 + raster); if (bisHier - raster < erste || i1 <= i0) continue;
+            float e = -200, a = -200, s = 0, mm[module] {}; for (auto k = i0; k < i1; ++k) { const auto& c = bild[k % Prozessor::spalten]; e = juce::jmax (e, c.ein.load (std::memory_order_relaxed)); a = juce::jmax (a, c.aus.load (std::memory_order_relaxed)); s = juce::jmin (s, c.gr.load (std::memory_order_relaxed)); for (int m = 0; m < module; ++m) if (moduleDa[m]) mm[m] = juce::jmin (mm[m], c.m[m].load (std::memory_order_relaxed)); }
+            offen = true; strich (x, yW (e), hw, grau); const float ya = yW (a), ys = yG (s); if (va < 0) { va = ya; vs = ys; } strich (x, juce::jmin (ya, va) - 0.6f * sk, juce::jmax (ya, va) + 0.6f * sk, hell);
+            for (int m = 0; m < module; ++m) if (moduleDa[m] && mm[m] < -0.01f) { const float y = yG (mm[m]); strich (x, y0, y, modulFarbe (m).withAlpha (0.4f)); strich (x, y - sk, y, modulFarbe (m).withAlpha (0.8f)); }
+            strich (x, juce::jmin (ys, vs) - dick / 2, juce::jmax (ys, vs) + dick / 2, juce::Colours::white); va = ya; vs = ys; if (s < tiefste) { tiefste = s; tiefX = f.getX() + (float) x / sk; }
+        }
     }
-    if (offen)
-    {
-        const float xe = rueck.back().x; pe.lineTo (xe, welle.getBottom()); pe.closeSubPath(); g.setColour (juce::Colour (0xff3a4056)); g.fillPath (pe); g.setColour (C::text.withAlpha (0.55f)); g.strokePath (pa, juce::PathStrokeType (1.2f));
-        for (int m = 0; m < module; ++m) if (moduleDa[m]) { mod[m].lineTo (xe, regel.getY()); mod[m].closeSubPath(); g.setColour (modulFarbe (m).withAlpha (0.38f)); g.fillPath (mod[m]); g.setColour (modulFarbe (m).withAlpha (0.8f)); g.strokePath (mod[m], juce::PathStrokeType (1)); }
-        g.setColour (juce::Colours::white); g.strokePath (summe, juce::PathStrokeType (1.6f));
-        if (tiefste < -0.1) { const auto t = u ("−") + zahl (-tiefste, 1) + " dB"; g.setFont (Look::font (11.5f, 1)); const float y = yG (tiefste); g.fillEllipse (Rechteck (5, 5).withCentre ({ tiefX, y })); g.drawText (t, Rechteck (juce::jlimit (f.getX(), f.getRight() - 60, tiefX - 30), juce::jmin (y + 3, regel.getBottom() - 14), 60, 14), Justification::centred); }
-    }
-    else { g.setFont (Look::font (13)); g.setColour (C::muted); g.drawText (u ("Starte Cubase, dann siehst du hier, was jedes Modul tut."), regel, Justification::centred); }
+    g.setColour (juce::Colours::white); g.drawImage (puffer, Rechteck (f.getX(), welle.getY(), f.getWidth(), regel.getBottom() - welle.getY()));
+    if (offen && tiefste < -0.1) { const auto t = zahl (tiefste, 1) + " dB"; g.setFont (Look::font (11.5f, 1)); const float y = regel.getY() + regel.getHeight() * (float) juce::jlimit (0.0, 1.0, -tiefste / umfang); g.fillEllipse (Rechteck (5, 5).withCentre ({ tiefX, y })); g.drawText (t, Rechteck (juce::jlimit (f.getX(), f.getRight() - 60, tiefX - 30), juce::jmin (y + 3, regel.getBottom() - 14), 60, 14), Justification::centred); }
+    if (! offen) { g.setFont (Look::font (13)); g.setColour (C::muted); g.drawText (u ("Spiele den Song ab, dann siehst du hier, was jedes Modul tut."), regel, Justification::centred); }
     g.setFont (Look::font (10.5f)); g.setColour (C::muted); g.drawText (sekunden >= 1 ? zahl (sekunden, sekunden < 10 ? 1 : 0) + " s" : juce::String (juce::roundToInt (sekunden * 1000)) + " ms", Rechteck (f.getX() + 2, r.getY() + 10, 80, 18), Justification::centredLeft);
 }
 void Bild::maleSong (juce::Graphics& g, Rechteck f)
