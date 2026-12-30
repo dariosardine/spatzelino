@@ -95,7 +95,8 @@ public:
     void rechneProbe (bool sofort = false);
     static constexpr int breite = 1120, hoehe = 740, bildHoehe = 236;
 private:
-    struct Inhalt final : juce::Component { Bedienfeld& f; explicit Inhalt (Bedienfeld& b) : f (b) {} void paint (juce::Graphics& g) override { f.male (g); } };
+    struct Inhalt final : juce::Component { Bedienfeld& f; explicit Inhalt (Bedienfeld& b) : f (b) {} void paint (juce::Graphics& g) override { f.malStart = juce::Time::getMillisecondCounterHiRes(); f.male (g); } void paintOverChildren (juce::Graphics&) override { f.malZeit += 0.1 * (juce::Time::getMillisecondCounterHiRes() - f.malStart - f.malZeit); } };
+    double takt = 33, letzterTakt = 0, malStart = 0, malZeit = 0;
     void timerCallback() override; void male (juce::Graphics&); void ordne(); void baueFelder(); void mehrMenue(); void knopf (juce::TextButton&, const char* text, const char* hilfe, std::function<void()>);
     void hoere (Knopf&, const char* text, const char* hilfe, int art); Feld& feld (int i); int hoeheJetzt() const;
     Prozessor& p; juce::Component::SafePointer<juce::Component> dialog; Inhalt inhalt; Bild bild; Kurvenbild kurve; Modulreihe reihe; Liste liste; juce::OwnedArray<Feld> felder; int benutzt = 0; std::vector<std::pair<juce::String, Rechteck>> titel;

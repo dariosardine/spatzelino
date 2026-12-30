@@ -132,7 +132,7 @@ void Bedienfeld::male (juce::Graphics& g)
     if (ganz)
     {
         g.setColour (C::text); g.setFont (Look::font (16, 1)); g.drawText ("Gesamt", 36, oben + 16, 200, 22, Justification::left); g.setFont (Look::font (12.5f)); g.setColour (juce::Colour (0xffc3c7d4)); juce::String t;
-        t << "Latenz: " << p.latenzPlay() << " Samples, " << zahl (p.latenzPlay() * 1000 / juce::jmax (1.0, p.rate()), 2) << " ms\nOversampling: " << p.feinText() << "\n\nRechenzeit eines Kerns:\n"; double s = 0; for (int m : p.reihe()) { const double q = p.kette.kosten[m].load(); s += q; t << modulName (p, m) << ": " << zahl (q, 2) << " %\n"; } t << "Zusammen: " << zahl (s, 2) << " %";
+        t << "Latenz: " << p.latenzPlay() << " Samples, " << zahl (p.latenzPlay() * 1000 / juce::jmax (1.0, p.rate()), 2) << " ms\nOversampling: " << p.feinText() << "\n\nRechenzeit eines Kerns:\n"; double s = 0; for (int m : p.reihe()) { const double q = p.kette.kosten[m].load(); s += q; t << modulName (p, m) << ": " << zahl (q, 2) << " %\n"; } t << "Zusammen: " << zahl (s, 2) << " %\n\nFenster: alle " << zahl (takt, 0) << u (" ms, Zeichnen ") << zahl (malZeit, 1) << " ms";
         g.drawFittedText (t, 36, oben + 46, 220, 270, Justification::topLeft, 18, 1); return;
     }
     g.setFont (Look::font (12.5f)); g.setColour (juce::Colour (0xffc3c7d4)); g.drawFittedText (u (verhaltenSatz ((int) p.f (modul, rVerhalten))), 36, oben + 62, 220, 50, Justification::topLeft, 3, 0.95f); g.setColour (C::value); g.drawFittedText (satz, 36, oben + 116, 220, 50, Justification::topLeft, 3, 0.95f);
@@ -160,6 +160,12 @@ void Bedienfeld::rechneProbe (bool sofort)
 void Bedienfeld::timerCallback()
 {
     ++uhr;
+   #if JUCE_WINDOWS
+    // Direct2D queues so many frames of the moving picture that Cubase no longer gets to its own messages: the window could not be closed.
+    // The plain renderer draws this window in about one or two milliseconds.
+    if (auto* fenster = getPeer(); fenster != nullptr && fenster->getCurrentRenderingEngine() != 0 && fenster->getAvailableRenderingEngines().size() > 1) fenster->setCurrentRenderingEngine (0);
+   #endif
+    const double jetzt = juce::Time::getMillisecondCounterHiRes(); if (letzterTakt > 0) takt += 0.05 * (jetzt - letzterTakt - takt); letzterTakt = jetzt;
     // draws only what has changed: a queue full of repaints keeps Cubase from reacting
     if (bild.isVisible() && (bild.ganzerSong ? uhr % 15 == 0 : uhr % 2 == 0 && bild.neues())) bild.repaint();
     if (uhr % 3 == 0) { float s = p.kette.grGesamt.load(); for (int m : p.reihe()) s += (float) (m + 2) * p.kette.modulKern[m].anzeige.gr.load() + (float) p.f (m, rAn) + (float) p.f (m, rVerhalten) * 3; if (std::abs (s - reiheStand) > 0.02f) { reiheStand = s; reihe.repaint(); } }
