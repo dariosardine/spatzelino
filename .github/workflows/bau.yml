@@ -28,6 +28,8 @@ jobs:
           "$(find build/tests -name LevelTests.exe | head -1)" "$(plugin 'Spatzelino Level')" build/bilder
           "$(find build/tests -name MessTests.exe | head -1)" "$(plugin 'Spatzelino Messen')" build/bilder
           "$(find build/tests -name PruefstandTests.exe | head -1)"
+          "$(find build/tests -name DynamikKernTests.exe | head -1)"
+          "$(find build/tests -name DynamikTests.exe | head -1)" build/bilder/dynamik
           "$(find build/tests -name FaltungTests.exe | head -1)"
           "$(find build/tests -name RaumklangTests.exe | head -1)"
           "$(find build/tests -name StageTests.exe | head -1)"

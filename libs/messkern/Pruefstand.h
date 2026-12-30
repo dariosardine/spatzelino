@@ -29,7 +29,7 @@ std::vector<Punkt> kennlinie (Geraet&, double rate, double von, double bis, doub
 Signal regelkurve (Geraet&, const Signal& huelle, double rate);          // gain in dB per sample for a given level curve (dBFS)
 Zeiten sprung (Geraet&, double rate, double leise, double laut, double sekunden = 2.0);
 double klirr (Geraet&, double rate, double hz, double dbfs);             // THD in percent, harmonics 2 to 20
-double spiegel (Geraet&, double rate, double hz, double dbfs);           // strongest tone that is no harmonic, dB below the fundamental
+double spiegel (Geraet&, double rate, double hz, double dbfs, double bis = 1e9);   // strongest tone up to "bis" Hz that is no harmonic, dB below the fundamental
 double frequenzgang (Geraet&, double rate, double hz, double dbfs);      // dB, relative to the input
 std::int64_t ungleicheBits (Geraet&, double rate, int n = 200000);       // 0 = output equals input exactly
 double wahreSpitze (const Signal&);                                      // dBTP, 16 times oversampled

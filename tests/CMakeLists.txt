@@ -43,3 +43,12 @@ endforeach()
 # test bench for the dynamics plugin
 add_executable(PruefstandTests PruefstandTests.cpp ../libs/messkern/Pruefstand.cpp)
 target_include_directories(PruefstandTests PRIVATE ../libs)
+
+add_executable(DynamikKernTests DynamikKernTests.cpp ../libs/messkern/Pruefstand.cpp ../libs/dynamikkern/Werte.cpp ../libs/dynamikkern/Kompressor.cpp ../libs/dynamikkern/Kette.cpp)
+target_include_directories(DynamikKernTests PRIVATE ../libs)
+
+juce_add_console_app(DynamikTests PRODUCT_NAME "DynamikTests")
+target_sources(DynamikTests PRIVATE DynamikTests.cpp ${SPATZELINO_DYNAMIK})
+target_include_directories(DynamikTests PRIVATE ../plugins/dynamik)
+target_compile_definitions(DynamikTests PRIVATE SPATZELINO_TEST=1 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 SPATZELINO_LISTE="${CMAKE_SOURCE_DIR}/docs/dynamik-regler.txt")
+target_link_libraries(DynamikTests PRIVATE spatzelino_basis juce::juce_audio_formats juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)

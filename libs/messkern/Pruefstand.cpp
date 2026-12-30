@@ -101,14 +101,14 @@ double klirr (Geraet& g, double rate, double hz, double dbfs)
     double s = 0; for (int k = 2; k <= 20 && k * f < rate / 2; ++k) { const double a = ton (y.data() + vor, m, k * f, rate); s += a * a; }
     return 100 * std::sqrt (s) / ton (y.data() + vor, m, f, rate);
 }
-double spiegel (Geraet& g, double rate, double hz, double dbfs)
+double spiegel (Geraet& g, double rate, double hz, double dbfs, double bis)
 {
     constexpr int N = 65536; int b = (int) std::lround (hz * N / rate) | 1;    // odd: every folded harmonic gets a line of its own
     const int vor = (int) (2 * rate) / N * N + N;
     const auto y = spiele (g, sinus (rate, b * rate / N, dbfs, vor + N), rate);
     std::vector<std::complex<double>> a ((size_t) N); for (int i = 0; i < N; ++i) a[(size_t) i] = y[(size_t) (vor + i)];
     fft (a);
-    double h = 0; for (int i = 1; i <= N / 2; ++i) if (i % b != 0) h = std::max (h, std::abs (a[(size_t) i]));
+    double h = 0; for (int i = 1; i <= std::min (N / 2, (int) std::min (1e6, bis * N / rate)); ++i) if (i % b != 0) h = std::max (h, std::abs (a[(size_t) i]));
     return dB (h) - dB (std::abs (a[(size_t) b]));
 }
 double frequenzgang (Geraet& g, double rate, double hz, double dbfs)

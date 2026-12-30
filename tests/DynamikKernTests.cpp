@@ -1,0 +1,150 @@
+#include "dynamikkern/Kette.h"
+#include "messkern/Pruefstand.h"
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <set>
+#include <string>
+
+using namespace Dyn;
+static int fehler = 0, anzahl = 0;
+static void pruefe (bool gut, const std::string& was) { ++anzahl; if (! gut) ++fehler; std::printf ("%s %s\n", gut ? "ok    " : "FEHLER", was.c_str()); }
+static std::string z (const char* f, double a = 0, double b = 0, double c = 0) { char t[300]; std::snprintf (t, sizeof t, f, a, b, c); return t; }
+
+struct G : Pruefstand::Geraet
+{
+    KettenWerte w; int stufen = 0; double vorausMs = 0; std::unique_ptr<Kette> k; Takt takt; int lat = 0; std::vector<double> sc; bool mitSc = false; std::int64_t zeit = 0;
+    std::function<void (std::int64_t, KettenWerte&)> automation;
+    G() { w.m[0].f[rErkennung] = 1; }
+    ModulWerte& m (int i = 0) { return w.m[(size_t) i]; }
+    void start (double rate, int) override
+    {
+        k = std::make_unique<Kette>(); Kette::Bau b; b.voraus = (int) std::lround (vorausMs * rate / 1000); b.stufen = stufen; b.latenz = b.voraus + Kette::feinLatenz (stufen); lat = b.latenz;
+        k->bereite (rate, b); zeit = 0; takt.ppqJeSample = takt.tempo / 60 / rate;
+    }
+    void rechne (double* l, double* r, int n) override
+    {
+        for (int i = 0; i < n;)
+        {
+            const int s = std::min (stueck, n - i); double a[2][stueck] {}; const double* p[4] { a[0], a[0], a[1], a[1] };
+            if (mitSc) for (int j = 0; j < s; ++j) { const auto x = (size_t) (zeit + j); a[0][j] = x < sc.size() ? sc[x] : 0; }
+            if (automation) automation (zeit, w);
+            takt.ppq = (double) zeit * takt.ppqJeSample; k->rechne (l + i, r + i, s, w, p, takt); i += s; zeit += s;
+        }
+    }
+    int latenz() const override { return lat; }
+};
+static double soll (double x, double T, double R, double W) { const double u = x - T, k = 1 - 1 / R; if (2 * u <= -W) return x; if (2 * u >= W) return x - k * u; return x - k * (u + W / 2) * (u + W / 2) / (2 * W); }
+
+int main()
+{
+    const double fs = 48000;
+    {   // scales: there and back, text and typing
+        double schlimm = 0; int tippen = 0, faelle = 0;
+        const auto teste = [&] (const Skala& s) { for (int i = 0; i <= 200; ++i) { const double n = i / 200.0, v = s.wert (n), v2 = s.wert (s.norm (v)); schlimm = std::max (schlimm, std::abs (v - v2) / std::max (1.0, std::abs (v))); if (i % 20 == 0 && s.form != Skala::wahl && s.form != Skala::ratio) { double q = 0; ++faelle; if (s.lies (s.text (v), q) && std::abs (q - v) <= 0.06 * std::max (1.0, std::abs (v))) ++tippen; else if (faelle - tippen < 6) std::printf ("   %s: %g -> %s -> %g\n", s.name, v, s.text (v).c_str(), q); } } };
+        for (int i = rMix; i < rPunch; ++i) teste (festeSkala (artKompressor, i)); for (int i = 0; i < zEnde; ++i) teste (zusatzSkala (i)); for (int i = 0; i < globale; ++i) if (globalBenutzt (i)) teste (globalSkala (i));
+        pruefe (schlimm < 1e-9, z ("Skalen hin und zurueck, groesster Fehler %.2g", schlimm)); pruefe (tippen == faelle, z ("Angezeigter Text laesst sich wieder eintippen: %.0f von %.0f", tippen, faelle));
+        const auto t = [&] (const Skala& s, const char* x, double soll) { double v = -999; s.lies (x, v); pruefe (std::abs (v - soll) < 1e-3 * std::max (1.0, std::abs (soll)), std::string ("getippt ") + x + z (" = %g", v)); };
+        t (festeSkala (1, rLow), "1k", 1000); t (festeSkala (1, rLow), "A4", 440); t (festeSkala (1, rAttack), "1,5s", 1500); t (festeSkala (1, rMakeup), "2x", 6.0206); t (festeSkala (1, rRatio), "4:1", 0.75); t (festeSkala (1, rRatio), "-1:1", 2); t (festeSkala (1, rRatio), "inf", 1); t (festeSkala (1, rMix), "50 %", 50); t (festeSkala (1, rVerhalten), "opto", vOpto);
+        pruefe (festeSkala (1, rVerhalten).wert (festeSkala (1, rVerhalten).norm (vBus)) == (double) vBus, "Auswahl bleibt nach Erweiterung am selben Platz (64 Plaetze)");
+    }
+    {   // neutral
+        G g; g.m().f[rErkennung] = 0; for (int i = 1; i < 4; ++i) g.m (i) = ModulWerte (artKompressor);
+        pruefe (Pruefstand::ungleicheBits (g, fs) == 0, "neutral: vier leere Module, Bit fuer Bit gleich");
+        g.vorausMs = 5; pruefe (Pruefstand::ungleicheBits (g, fs) == 0, "neutral mit 5 ms Vorausschau"); g.stufen = 2; pruefe (Pruefstand::ungleicheBits (g, fs) == 0, "neutral mit 4-fach Oversampling und Vorausschau");
+        g.stufen = 5; pruefe (Pruefstand::ungleicheBits (g, fs) == 0, "neutral mit 32-fach"); g.stufen = 0; g.vorausMs = 0;
+        g.m().f[rThreshold] = -2; g.m().f[rRatio] = 0.75; g.m().f[rKnee] = 0; g.m().f[rMix] = 50; g.m().f[rWirk] = 5; pruefe (Pruefstand::ungleicheBits (g, fs) == 0, "Mix 50 %, Mitte und Seite, Pegel unter der Schwelle: Bit fuer Bit gleich");
+        g.m().f[rVerhalten] = vRoehre; pruefe (Pruefstand::ungleicheBits (g, fs) == 0, "Verhalten Roehre unter der Schwelle: Bit fuer Bit gleich");
+    }
+    {   // static curve
+        double schlimm = 0; int n = 0;
+        for (double R : { 1.5, 2.0, 4.0, 10.0, 1e9, -10.0, -1.0, -0.3 }) for (double W : { 0.0, 6.0, 24.0, 72.0 })
+        {
+            G g; g.m().f[rErkennung] = 1; g.m().f[rThreshold] = -30; g.m().f[rRatio] = 1 - 1 / R; g.m().f[rKnee] = W; g.m().f[rAttack] = 0.1; g.m().f[rRelease] = 1; g.m().f[rReichweite] = 200;
+            for (double x = -80; x <= 0; x += 4) { const auto k = Pruefstand::regelkurve (g, Pruefstand::Signal (2400, x), fs); schlimm = std::max (schlimm, std::abs (k.back() + x - soll (x, -30, R, W))); ++n; }
+        }
+        pruefe (schlimm < 0.05, z ("Kennlinie, 8 Ratios mal 4 Knees, %.0f Punkte: groesster Fehler %.4f dB", n, schlimm));
+        G g; g.m().f[rErkennung] = 2; g.m().f[rThreshold] = -33.0103; g.m().f[rRatio] = 0.75; g.m().f[rKnee] = 12; schlimm = 0;
+        for (auto p : Pruefstand::kennlinie (g, fs, -60, 0, 5)) schlimm = std::max (schlimm, std::abs (p.aus - soll (p.ein, -30, 4, 12)));
+        pruefe (schlimm < 0.05, z ("Kennlinie mit Sinus und RMS: groesster Fehler %.4f dB", schlimm));
+        for (double h : { 50.0, 100.0 }) { G q; q.m().f[rHoerpunkt] = h; q.m().f[rThreshold] = -30; q.m().f[rRatio] = 0.75; q.m().f[rKnee] = 12; q.m().f[rAttack] = 1; q.m().f[rRelease] = 20; schlimm = 0; for (double x = -60; x <= 0; x += 3) { const auto k = Pruefstand::regelkurve (q, Pruefstand::Signal (48000, x), fs); schlimm = std::max (schlimm, std::abs (k.back() + x - soll (x, -30, 4, 12))); } pruefe (schlimm < 0.05, z ("Kennlinie mit Hoerpunkt %.0f %% dahinter: groesster Fehler %.4f dB", h, schlimm)); }
+        for (int form : { 2, 3 }) { G q; q.m().f[rVerhalten] = vEigen; q.m().z[zKneeForm] = form; q.m().f[rThreshold] = -30; q.m().f[rRatio] = 0.75; q.m().f[rKnee] = 20; q.m().f[rAttack] = 0; const auto k = Pruefstand::regelkurve (q, Pruefstand::Signal (100, 0), fs), u = Pruefstand::regelkurve (q, Pruefstand::Signal (100, form == 2 ? -41 : -46), fs); pruefe (std::abs (k.back() + 22.5) < 0.01 && u.back() == 0, z ("Knee-Form %.0f: darueber genau, darunter nichts (%.3f dB)", form, k.back())); }
+    }
+    {   // times
+        double sa = 0, sr = 0; int n = 0;
+        for (double r : { 44100.0, 96000.0, 192000.0, 768000.0 }) for (double a : { 0.05, 0.5, 5.0, 50.0 }) for (double e : { 5.0, 50.0, 300.0 })
+        {
+            if (r > 100000 && (a > 5 || e > 50)) continue;
+            G g; g.m().f[rThreshold] = -30; g.m().f[rRatio] = 0.75; g.m().f[rKnee] = 0; g.m().f[rAttack] = a; g.m().f[rRelease] = e;
+            const auto t = Pruefstand::sprung (g, r, -60, -10, std::max (a, e) * 0.006 + 0.01); const double einSample = 1000 / r;
+            sa = std::max (sa, std::max (0.0, std::abs (t.attack90 - a) - einSample) / a); sr = std::max (sr, std::max (0.0, std::abs (t.release90 - e) - einSample) / e); ++n;
+        }
+        pruefe (sa < 0.05 && sr < 0.05, z ("Attack und Release bei 44,1 bis 768 kHz, %.0f Faelle: Abweichung %.2f %% und %.2f %%", n, sa * 100, sr * 100));
+        for (int form : { 1, 2, 3 }) { G g; g.m().f[rVerhalten] = vEigen; g.m().z[zAttackForm] = g.m().z[zReleaseForm] = form; g.m().f[rThreshold] = -22; g.m().f[rRatio] = 1; g.m().f[rKnee] = 0; g.m().f[rAttack] = 20; g.m().f[rRelease] = 200; const auto t = Pruefstand::sprung (g, fs, -60, -12, 1.5); pruefe (std::abs (t.attack90 - 20) < 1 && std::abs (t.release90 - 200) < 10, z ("Zeitform %.0f: 20 und 200 ms eingestellt, gemessen %.2f und %.1f ms", form, t.attack90, t.release90)); }
+        G g; g.m().f[rThreshold] = -30; g.m().f[rRatio] = 0.75; g.m().f[rKnee] = 0; g.m().f[rAttack] = 1; g.m().f[rRelease] = 50; g.m().f[rHold] = 100; auto t = Pruefstand::sprung (g, fs, -60, -10, 0.8); pruefe (std::abs (t.release90 - 150) < 3, z ("Hold 100 ms plus Release 50 ms: gemessen %.1f ms", t.release90));
+        g.m().f[rHold] = 0; g.m().f[rHoerpunkt] = 100; g.m().f[rAttack] = 20; t = Pruefstand::sprung (g, fs, -60, -10, 0.8); pruefe (std::abs (t.attack90 - 20) < 5, z ("Attack mit Hoerpunkt dahinter: 20 ms eingestellt, gemessen %.1f ms", t.attack90));
+        G n1; n1.takt.tempo = 120; n1.m().f[rThreshold] = -30; n1.m().f[rRatio] = 0.75; n1.m().f[rKnee] = 0; n1.m().f[rAttack] = 1; n1.m().z[zReleaseNote] = 7; t = Pruefstand::sprung (n1, fs, -60, -10, 1.5); pruefe (std::abs (t.release90 - 250) < 8, z ("Release als Achtel bei 120 BPM: gemessen %.1f ms", t.release90));
+    }
+    {   // memory: short peak leaves quickly, long loudness slowly
+        const auto zeit = [&] (double laut) { G g; g.m().f[rVerhalten] = vOpto; g.m().f[rHoerpunkt] = 0; g.m().f[rThreshold] = -30; g.m().f[rRatio] = 0.75; g.m().f[rAttack] = 1; g.m().f[rRelease] = 60; const int a = (int) (0.2 * fs), l = (int) (laut * fs), e = (int) (6 * fs); Pruefstand::Signal h ((size_t) (a + l + e), -70); std::fill (h.begin() + a, h.begin() + a + l, -8); const auto k = Pruefstand::regelkurve (g, h, fs); const double tief = k[(size_t) (a + l - 1)]; for (int i = a + l; i < a + l + e; ++i) if (k[(size_t) i] > tief * 0.1) return (i - a - l) * 1000 / fs; return 6000.0; };
+        const double kurz = zeit (0.01), lang = zeit (5); pruefe (lang > 4 * kurz, z ("Gedaechtnis: Release nach 10 ms Spitze %.0f ms, nach 5 s Lautstaerke %.0f ms", kurz, lang));
+    }
+    {   // lookahead
+        G g; g.vorausMs = 5; g.m().f[rThreshold] = -30; g.m().f[rRatio] = 1; g.m().f[rKnee] = 0; g.m().f[rAttack] = 2; g.m().f[rRelease] = 50; pruefe (Pruefstand::gemesseneLatenz (g, fs) == g.latenz(), "gemeldete Latenz stimmt mit Vorausschau");
+        Pruefstand::Signal h (48000, -60); std::fill (h.begin() + 24000, h.begin() + 28800, -10); const auto k = Pruefstand::regelkurve (g, h, fs); pruefe (k[24000] < -17.9 && k[24000 - 240] > -0.5 && k[28799] < -19.9, z ("Vorausschau: am Beginn der Spitze %.2f dB, 5 ms davor %.2f dB, am Ende %.2f dB", k[24000], k[24000 - 240], k[28799]));
+        g.stufen = 3; pruefe (Pruefstand::gemesseneLatenz (g, fs) == g.latenz(), z ("gemeldete Latenz stimmt mit 8-fach: %.0f Samples", g.latenz()));
+        G f; f.stufen = 2; f.m().f[rThreshold] = -60; f.m().f[rRatio] = 0.75; f.m().f[rMix] = 50; f.m().f[rAttack] = 50; f.m().f[rRelease] = 2000; double s = 0; const double b = Pruefstand::frequenzgang (f, fs, 1000, -20); for (double hz : { 40.0, 200.0, 5000.0, 12000.0, 18000.0 }) s = std::max (s, std::abs (Pruefstand::frequenzgang (f, fs, hz, -20) - b)); pruefe (s < 0.1, z ("Mix 50 %% mit Oversampling: Klangunterschied hoechstens %.3f dB", s));
+    }
+    {   // aliasing and bass
+        double letzte = 0; for (int st = 0; st <= 5; ++st) { G g; g.stufen = st; g.m().f[rThreshold] = -30; g.m().f[rRatio] = 0.9; g.m().f[rAttack] = 0.05; g.m().f[rRelease] = 5; letzte = Pruefstand::spiegel (g, fs, 5000, -6, 20000); std::printf ("       Spiegel unter 20 kHz bei %d-fach, 5 kHz, Attack 0,05 ms, Release 5 ms: %.1f dB\n", 1 << st, letzte); }
+        pruefe (letzte < -100, z ("Spiegelfrequenzen auf hoechster Stufe: %.1f dB", letzte));
+        G g; g.m().f[rErkennung] = 0; g.m().f[rThreshold] = -30; g.m().f[rRatio] = 0.75; g.m().f[rAttack] = 2; g.m().f[rRelease] = 30; for (double hz : { 41.0, 82.0 }) { const double k = Pruefstand::klirr (g, fs, hz, -10 + 3.0103), q = probiere (g.m(), hz, 20, 120).klirr; pruefe (std::abs (k - q) < 0.05 * k + 0.01, z ("Bassverzerrung %.0f Hz: angezeigt %.2f %%, gemessen %.2f %%", hz, q, k)); }
+        const auto p = probiere (g.m(), 41, 20, 120); std::printf ("       wirksame Zeiten mit RMS 10 ms: Attack %.2f ms, Release %.1f ms\n", p.attack, p.release);
+    }
+    {   // sidechain, other modules, grid
+        G g; g.mitSc = true; g.sc.assign (48000, 0.0); for (int i = 20000; i < 30000; ++i) g.sc[(size_t) i] = (i & 1) ? 0.5 : -0.5; g.m().z[zQuelle] = qSidechain1; g.m().f[rThreshold] = -26.0206; g.m().f[rRatio] = 0.5; g.m().f[rKnee] = 0; g.m().f[rAttack] = 1; g.m().f[rRelease] = 10;
+        auto k = Pruefstand::regelkurve (g, Pruefstand::Signal (48000, -12), fs); pruefe (k[19000] == 0 && std::abs (k[29000] + 10) < 0.01 && std::abs (k[40000]) < 0.01, z ("externer Sidechain regelt: davor %.2f, waehrend %.2f, danach %.2f dB", k[19000], k[29000], k[40000]));
+        G r; r.m().z[zQuelle] = qRaster; r.m().z[zRaster] = 10; r.m().z[zImpuls] = 50; r.m().f[rThreshold] = -12; r.m().f[rRatio] = 1; r.m().f[rKnee] = 0; r.m().f[rAttack] = 1; r.m().f[rRelease] = 60; r.takt.laeuft = true; k = Pruefstand::regelkurve (r, Pruefstand::Signal (96000, -20), fs); pruefe (k[24000 + 2000] < -11.9 && k[24000 - 100] > -0.3 && k[48000 + 2000] < -11.9, z ("Songraster: auf der Viertel %.2f dB, kurz davor %.2f dB", k[26000], k[23900]));
+        G m; std::uint32_t zahl[128] {}; float st[128] {}; m.takt.notenZahl = zahl; m.takt.notenStaerke = st; m.m() = r.m(); m.m().z[zQuelle] = qMidi; m.automation = [&] (std::int64_t t, KettenWerte&) { if (t == 9600) { zahl[36] = 1; st[36] = 1; } }; k = Pruefstand::regelkurve (m, Pruefstand::Signal (24000, -20), fs); pruefe (k[9000] == 0 && k[11000] < -11.9 && k[23000] > -0.1, z ("MIDI-Note loest aus: %.2f dB", k[11000]));
+        G a; a.m().f[rThreshold] = -20; a.m().f[rRatio] = 1; a.m().f[rKnee] = 0; a.m().f[rAttack] = 1; a.m (1) = a.m(); a.m (1).f[rThreshold] = -25; k = Pruefstand::regelkurve (a, Pruefstand::Signal (24000, -5), fs); pruefe (std::abs (k.back() + 20) < 0.02, z ("zwei in Reihe: zusammen %.2f dB, soll -20", k.back()));
+        a.m (1).z[zWeg] = 1; a.w.weg[0] = 0; a.m (1).f[rThreshold] = -20; k = Pruefstand::regelkurve (a, Pruefstand::Signal (24000, -5), fs); pruefe (std::abs (k.back() + 15 - 6.0206) < 0.02, z ("parallel: zwei gleiche Wege sind 6 dB lauter (%.2f dB)", k.back()));
+    }
+    {   // stereo
+        const auto spiele = [&] (G& g, double l, double r, double* aus) { g.start (fs, 512); std::vector<double> a (24000), b (24000); for (size_t i = 0; i < a.size(); ++i) { const double s = i & 1 ? 1 : -1; a[i] = s * l; b[i] = s * r; } g.rechne (a.data(), b.data(), 24000); aus[0] = inDb (a.back()  < 0 ? -a.back() : a.back()) - inDb (l); aus[1] = inDb (std::abs (b.back())) - inDb (r); };
+        G g; g.m().f[rThreshold] = -20; g.m().f[rRatio] = 1; g.m().f[rKnee] = 0; g.m().f[rAttack] = 1; double e[2]; spiele (g, 1, 0.1778, e); pruefe (std::abs (e[0] + 20) < 0.02 && std::abs (e[1] + 20) < 0.02, z ("Kopplung 100 %%: links %.2f, rechts %.2f dB", e[0], e[1]));
+        g.m().f[rKopplung] = 0; spiele (g, 1, 0.1778, e); pruefe (std::abs (e[0] + 20) < 0.02 && std::abs (e[1] + 5) < 0.02, z ("Kopplung 0 %%: links %.2f, rechts %.2f dB", e[0], e[1]));
+        g.m().z[zKreuz] = 100; spiele (g, 1, 0.1778, e); pruefe (std::abs (e[0] + 5) < 0.02 && std::abs (e[1] + 20) < 0.02, z ("ueber Kreuz: links %.2f, rechts %.2f dB", e[0], e[1])); g.m().z[zKreuz] = 0;
+        g.m().f[rWirk] = 1; spiele (g, 0.5, 0.5, e); pruefe (std::abs (e[0] + 13.979) < 0.02 && std::abs (e[1] + 13.979) < 0.02, z ("nur Mitte: Mono wird um %.2f dB leiser", e[0]));
+    }
+    {   // no clicks: every switch, measured as the largest jump of the gain on a steady signal
+        struct Fall { const char* name; std::function<void (KettenWerte&)> tu; }; const Fall f[] {
+            { "Modul aus", [] (KettenWerte& w) { w.m[0].f[rAn] = 0; } }, { "Reihenfolge", [] (KettenWerte& w) { std::swap (w.ordnung[0], w.ordnung[1]); } }, { "Bypass", [] (KettenWerte& w) { w.g[gBypass] = 1; } }, { "Verhalten", [] (KettenWerte& w) { w.m[0].f[rVerhalten] = vBus; } },
+            { "Threshold", [] (KettenWerte& w) { w.m[0].f[rThreshold] = -5; } }, { "Mix", [] (KettenWerte& w) { w.m[0].f[rMix] = 0; } }, { "Makeup", [] (KettenWerte& w) { w.m[0].f[rMakeup] = 10; } }, { "Parallelweg", [] (KettenWerte& w) { w.m[0].z[zWeg] = 1; } }, { "Wirkbereich", [] (KettenWerte& w) { w.m[0].f[rWirk] = 5; } }, { "Staerke gesamt", [] (KettenWerte& w) { w.g[gStaerke] = 0; } }, { "Eingang", [] (KettenWerte& w) { w.g[gEin] = -10; } } };
+        for (const auto& c : f)
+        {
+            G g; g.m().f[rErkennung] = 2; g.m().f[rThreshold] = -30; g.m().f[rRatio] = 0.75; g.m().f[rAttack] = 10; g.m (1) = ModulWerte (artKompressor); g.m (1).f[rThreshold] = -30; g.m (1).f[rRatio] = 0.5; bool getan = false; g.automation = [&] (std::int64_t t, KettenWerte& w) { if (t >= 24000 && ! getan) { c.tu (w); getan = true; } };
+            const auto k = Pruefstand::regelkurve (g, Pruefstand::Signal (48000, -10), fs); double s = 0; for (size_t i = 23990; i < k.size(); ++i) s = std::max (s, std::abs (std::pow (10, k[i] / 20) - std::pow (10, k[i - 1] / 20))); pruefe (s < 0.006, std::string ("klickfrei: ") + c.name + z (", groesster Schritt %.5f", s));
+        }
+    }
+    {   // equal loudness
+        G g; g.m().f[rErkennung] = 2; g.m().f[rThreshold] = -30; g.m().f[rRatio] = 0.75; g.start (fs, 512); auto x = Pruefstand::rauschen (-10, 480000); for (size_t i = 0; i < x.size(); ++i) x[i] *= 0.3 + 0.7 * std::abs (std::sin ((double) i / 9000)); auto o = x, r = x; g.k->misst = 0; g.k->lautMessen = true; g.rechne (x.data(), r.data(), (int) x.size()); const double u = g.k->lautGesamt.unterschied(), mu = g.k->lautModul.unterschied();
+        LautPaar p; p.bereite (fs); for (size_t i = 0; i < x.size(); ++i) p.rechne (o[i], o[i], x[i] * faktor (-u), x[i] * faktor (-u)); pruefe (std::abs (p.unterschied()) < 0.2 && std::abs (u - mu) < 0.05, z ("gleich laut: Rest %.3f LU, Modul %.2f, gesamt %.2f dB", p.unterschied(), mu, u));
+    }
+    {   // result does not depend on the block size; no invalid numbers with wild values
+        G g; g.m().f[rVerhalten] = vStimme; g.m().f[rThreshold] = -40; g.m().f[rRatio] = 0.8; g.vorausMs = 3; g.stufen = 1; const auto x = Pruefstand::rauschen (-6, 60000); const auto a = Pruefstand::spiele (g, x, fs, 1024), b = Pruefstand::spiele (g, x, fs, 37); double s = 0; for (size_t i = 0; i < a.size(); ++i) s = std::max (s, std::abs (a[i] - b[i])); pruefe (s == 0, z ("Blockgroesse 1024 und 37: Unterschied %.3g", s));
+        std::uint32_t q = 7; const auto zuf = [&] { q ^= q << 13; q ^= q >> 17; q ^= q << 5; return q / 4294967296.0; }; bool gut = true; double hoechst = 0; int laeufe = 0;
+        for (int t = 0; t < 400; ++t)
+        {
+            G w; w.stufen = (int) (zuf() * 3); w.vorausMs = zuf() < 0.5 ? 0 : zuf() * 20; w.takt.laeuft = true;
+            for (int i = 0; i < 4; ++i) { w.m (i) = ModulWerte (artKompressor); for (int k = rMix; k < rPunch; ++k) w.m (i).f[(size_t) k] = festeSkala (1, k).wert (festeSkala (1, k).form == Skala::wahl ? zuf() * 0.2 : zuf()); w.m (i).f[rVerhalten] = (int) (zuf() * (int) vAnzahl); w.m (i).f[rMakeup] = 0; for (int k = 0; k < zEnde; ++k) if (zuf() < 0.4) w.m (i).z[(size_t) k] = zusatzSkala (k).form == Skala::wahl ? (int) (zuf() * zusatzSkala (k).anzahl()) : zusatzSkala (k).wert (zuf()); w.m (i).z[zMakeupSeite] = 0; }
+            const auto y = Pruefstand::spiele (w, Pruefstand::rauschen (-3, 8000, (std::uint32_t) t + 1), fs, 500); for (double v : y) { if (! std::isfinite (v)) gut = false; hoechst = std::max (hoechst, std::abs (v)); } ++laeufe;
+        }
+        pruefe (gut && hoechst < 1000, z ("%.0f zufaellige Einstellungen mit je 4 Modulen: keine ungueltigen Werte, hoechstens %.1f", laeufe, hoechst));
+    }
+    {   // calculation time
+        for (int v : { (int) vSauber, (int) vStimme, (int) vRoehre }) { G g; g.m().f[rErkennung] = 0; g.m().f[rVerhalten] = v; g.m().f[rThreshold] = -40; g.m().f[rRatio] = 0.75; std::printf ("       Rechenzeit Verhalten %d: %.3f %% eines Kerns\n", v, Pruefstand::rechenzeit (g, fs)); }
+        G g; g.m().f[rErkennung] = 0; std::printf ("       Rechenzeit leeres Modul: %.3f %%\n", Pruefstand::rechenzeit (g, fs)); g.w.m[0] = ModulWerte(); std::printf ("       Rechenzeit ohne Modul: %.3f %%\n", Pruefstand::rechenzeit (g, fs));
+        G h; h.m().f[rThreshold] = -40; h.m().f[rRatio] = 0.75; for (int s : { 1, 2, 5 }) { h.stufen = s; std::printf ("       Rechenzeit %d-fach: %.3f %%\n", 1 << s, Pruefstand::rechenzeit (h, fs, 5)); }
+    }
+    std::printf ("\n%d Pruefungen, %d Fehler\n", anzahl, fehler); return fehler ? 1 : 0;
+}

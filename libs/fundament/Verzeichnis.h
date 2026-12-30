@@ -89,7 +89,8 @@ namespace Verzeichnis
         I32 akkordEreignisse, skalenEreignisse, notenEreignisse;
         Text<48> akkordText, skalenText;
     };
-    enum Art { artTestplugin = 1, artLevel = 2, artMessen = 3, artStage = 4 };
+    enum Art { artTestplugin = 1, artLevel = 2, artMessen = 3, artStage = 4, artDynamik = 5 };
+    enum DynWert { dynGr, dynModule };       // dB of the whole chain, modules in use
     enum StageWert { stagePan, stageMeter, stageHoehe, stageBreite, stagePegel, stageArt, stageGruppe };   // %, m, degrees, %, dB, icon 1-10, 0 = none
     enum MessWert { messKurz, messGesamt, messSpitze, messKorrelation };   // LUFS short-term, LUFS integrated, dBTP, correlation
     enum LevelWert { levelGain, levelZiel, levelGemessen, levelStatus };   // status: 0 not learned, 1 learning, 2 provisional, 3 learned

@@ -10,7 +10,7 @@ Eine vergebene Kennung wird **nie** geändert: Cubase findet das Plugin in alten
 | Level | `Lvl1` | vergeben |
 | Messen | `Mss1` | vergeben seit 29.12.2026 |
 | Komposition | `Kmp1` | reserviert |
-| Dynamik | `Dyn1` | reserviert |
+| Dynamik | `Dyn1` | vergeben seit 30.12.2026 |
 | EQ | `Eqz1` | reserviert |
 | Farbe | `Frb1` | reserviert |
 | Echo | `Ech1` | reserviert |
