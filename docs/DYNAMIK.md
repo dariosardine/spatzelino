@@ -35,3 +35,27 @@ Stand 30.12.2026: **Etappe 1, der Kompressor.** Plan und Reihenfolge stehen im P
 - Ansicht „Einfach“: Etappe 3. Punch-Regler: Etappe 4. Gelernte andere Spur als Auslöser: Etappe 2
 - Export-Oversampling geht bis 32-fach. 256-fach aus dem Plan bringt bei reiner Lautstärkeregelung nichts Messbares und kommt, falls nötig, mit der Färbung
 - Blindtest gegen gekaufte Kompressoren: offen, das kann nur ein Mensch hören
+
+## Gemessen (30.12.2026)
+
+Alle Zahlen kommen aus `DynamikKernTests` und `DynamikTests`, zusammen 98 Prüfungen, auch auf Windows bei jedem Bau.
+
+| Vorgabe aus dem Plan | Ergebnis |
+|---|---|
+| Neutral, Bit für Bit | ja, in 32 und 64 Bit, auch mit Vorausschau und bis 32-fach |
+| Kennlinie auf 0,05 dB | höchstens 0,03 dB daneben, 8 Ratios mal 4 Knees und Sinus mit RMS |
+| Attack und Release auf 5 % oder ein Sample | erfüllt in 36 Fällen von 44,1 bis 768 kHz |
+| Spiegelfrequenzen höchste Stufe unter −100 dB | −107 dB unter 20 kHz (5 kHz, Attack 0,05 ms, Release 5 ms). 2-fach −59 dB, 8-fach −91 dB |
+| Bassverzerrung angezeigt gleich gemessen | ja, 41 Hz: 2,54 % in beiden |
+| Gleich laut auf 0,2 LU | Rest unter 0,01 LU |
+| Mix 50 % höchstens 0,1 dB Klangunterschied | 0,005 dB |
+| Kein Knacken | elf Umschaltungen, größter Schritt 0,004 |
+| Zwei Exporte gleich | ja, Bit für Bit, auch mit anderer Blockgröße |
+| Latenz auf das Sample | ja, Abspielen und Export |
+| Validator, pluginval Stufe 10 | ohne Fehler |
+
+**In Cubase Pro 15:** Einsetzen, Preset, Regler ziehen und tippen, Speichern und Laden, Sidechain von der Kick, Fenster öffnen und schließen. 43 Spuren mit je zwei Kompressoren, 44,1 kHz, Puffer 1024: ASIO-Guard bei etwa 13 % der Anzeige, keine Aussetzer in rund 12 Sekunden.
+
+**In Cubase nicht geprüft:** Automation, Export, MIDI-Auslöser, Controller zuweisen, Fenster bei 125 bis 200 %. Automation, Export und MIDI sind nur in den eigenen Tests gelaufen.
+
+**Presets an echten Spuren** (nur Zahlen): 31 Presets, davon 28 an Ausschnitten gemessen, meist 1 bis 4 dB im Schnitt. Schwellen für Overheads, Drum-Bus und E-Bass danach geändert. Gehört hat sie noch niemand.
