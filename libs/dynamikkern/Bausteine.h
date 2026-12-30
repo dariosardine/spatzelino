@@ -251,11 +251,11 @@ private:
     std::vector<double> r; size_t p = 0;
 };
 
-// Value that glides within about 20 ms and then is exactly the target
+// Value that glides within about 10 ms and then is exactly the target
 struct Gleiter
 {
     double ist = 0, ziel = 0, c = 1; bool frisch = true;
-    void bereite (double fs) { c = koeff90 (0.02 * fs); frisch = true; }
+    void bereite (double fs) { c = koeff90 (0.01 * fs); frisch = true; }
     void setze (double z) { ziel = z; if (frisch) { ist = z; frisch = false; } }
     double schritt() noexcept { if (ist != ziel) { ist += c * (ziel - ist); if (std::abs (ist - ziel) < 1e-7) ist = ziel; } return ist; }
     bool steht() const noexcept { return ist == ziel; }
