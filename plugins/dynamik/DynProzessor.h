@@ -189,7 +189,7 @@ private:
     std::vector<Stand> verlauf; int stelle = -1; int ab = 0; std::optional<Stand> anderer;
     int makeup = -1; std::atomic<double> makeupDb { 0 };
     std::array<std::atomic<int>, 128> ccZiel; std::array<std::atomic<int>, 128> ccWert; std::atomic<int> lerntCc { -1 };
-    int uhr = 0; mutable juce::String levelInstrument; mutable double levelErlaubt = 0; mutable juce::uint32 levelGelesen = 0; void liesLevel() const;
+    int uhr = 0; mutable std::mutex levelSchloss; mutable juce::String levelInstrument; mutable double levelErlaubt = 0; mutable juce::uint32 levelGelesen = 0; void liesLevel() const;
     struct Vergleich { double live = 0, karte = 0; int ms = -1, schlecht = 0, gut = 0; bool stimmt = true; double db = 0; } vgl; std::int64_t letztePos = -1; bool regelungPasst = false;     // audio thread: does the map still fit?
     void vergleicheKarte (const Dyn::Gelerntes&) noexcept;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Prozessor)

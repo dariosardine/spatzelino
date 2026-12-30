@@ -32,6 +32,8 @@ struct Karte
     void laenge (int neueMs);
 };
 
+void runde (Karte&);                                                       // to what the project stores, so that nothing changes after saving and loading
+void verschiebe (Karte&, int ms);
 struct Anschlag { int ms = 0; double spitze = -200, danach = -200, anstieg = 0; };       // time, peak, level 50 to 150 ms later, rise time
 struct Analyse                                                             // everything that can be read off the map once
 {
@@ -61,7 +63,7 @@ private:
     std::atomic<Block*> block[bloecke] {};
     void fertig() noexcept; void spektrum (int ms) noexcept; void tonhoehe (int ms) noexcept;
     double fs = 48000; std::int64_t naechste = -1; int msJetzt = -1, gezaehlt = 0, soll = 48; double sp[2] {}, en[2] {}, ab[2] {}, pegelJetzt = -200;
-    static constexpr int fftN = 1024; Mess::Fft fft { fftN }; std::vector<double> ring, re, im, fenster; int rp = 0; int grenze[kBaender + 1] {}; double eich = 1;
+    int fftN = 1024; std::unique_ptr<Mess::Fft> fft; std::vector<double> ring, re, im, fenster; int rp = 0; int grenze[kBaender + 1] {}; double eich = 1;
     Biquad tief[2]; Biquad::Speicher tz[2]; int teiler = 8, tn = 0, tp = 0; static constexpr int tonN = 512; std::vector<float> tonRing; std::vector<double> yinD;
     std::atomic<int> zuletzt { -1 }; std::atomic<bool> neu { false };
 };
@@ -79,7 +81,7 @@ bool kannBesteKurve (const ModulWerte&);                                   // ch
 
 // What the plugin needs while playing
 bool gleicheRegelung (const KettenWerte&, const KettenWerte&);              // the same movement: only strength, makeup and mix of the last module may differ
-struct Gelerntes { bool passt = false; int ms = 0; std::vector<float> kurve[module]; bool da[module] {}; KettenWerte werte; int betrieb = 0; std::vector<std::int16_t> pegel; std::vector<std::uint16_t> ton; std::vector<char> vibrato; };
+struct Gelerntes { bool passt = false; double tempo = 120; int ms = 0; std::vector<float> kurve[module]; bool da[module] {}; KettenWerte werte; int betrieb = 0; std::vector<std::int16_t> pegel; std::vector<std::uint16_t> ton; std::vector<char> vibrato; };
 
 // ---------------------------------------------------------------- judging
 struct Messwerte { double punch = 0, crest = 0, psr = 0, lra = 0, laut = -200; };

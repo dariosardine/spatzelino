@@ -29,13 +29,13 @@ Schreiber::Block::Block() { for (int c = 0; c < 2; ++c) for (int i = 0; i < bloc
 Schreiber::~Schreiber() { for (auto& b : block) delete b.load(); }
 void Schreiber::bereite (double r)
 {
-    fs = r; naechste = -1; msJetzt = -1; ring.assign (fftN * 2, 0.0); re.assign (fftN, 0.0); im.assign (fftN, 0.0); fenster.resize (fftN); double w = 0; for (int i = 0; i < fftN; ++i) { fenster[(size_t) i] = 0.5 - 0.5 * std::cos (2 * std::numbers::pi * i / fftN); w += fenster[(size_t) i] * fenster[(size_t) i]; } eich = 0.5 / (fftN * w);
+    fs = r; naechste = -1; msJetzt = -1; fftN = 1024; while (fftN < 8192 && r > fftN * 60) fftN *= 2; fft = std::make_unique<Mess::Fft> (fftN); ring.assign ((size_t) fftN * 2, 0.0); re.assign ((size_t) fftN, 0.0); im.assign ((size_t) fftN, 0.0); fenster.resize ((size_t) fftN); double w = 0; for (int i = 0; i < fftN; ++i) { fenster[(size_t) i] = 0.5 - 0.5 * std::cos (2 * std::numbers::pi * i / fftN); w += fenster[(size_t) i] * fenster[(size_t) i]; } eich = 0.5 / (fftN * w);
     teiler = std::max (1, (int) std::lround (r / 5500)); for (int i = 0; i < 2; ++i) { tief[i] = Biquad::baue (Biquad::tiefpass, r, 1100, i == 0 ? 0.54 : 1.31); tz[i] = {}; } tonRing.assign (tonN * 2, 0.0f); yinD.assign (tonN, 0.0); rp = tp = tn = 0;
 }
 void Schreiber::sorge (int von)
 {
     for (int k = von / blockMs; k <= (von + 15000) / blockMs; ++k)
-        if (k >= 0 && k < bloecke && block[k].load() == nullptr) block[k].store (new Block());
+        if (k >= 0 && k < bloecke && block[k].load() == nullptr) { auto* b = new Block(); Block* leer = nullptr; if (! block[k].compare_exchange_strong (leer, b)) delete b; }      // timer and export may both come here
 }
 void Schreiber::rechne (const double* l, const double* r, int n, std::int64_t pos) noexcept
 {
@@ -63,7 +63,7 @@ void Schreiber::spektrum (int ms) noexcept
     if (ms < 0) return; auto* b = block[ms / blockMs].load (std::memory_order_acquire); if (b == nullptr) return;
     const int ab = rp % fftN; double alles = 0; for (int i = 0; i < fftN; ++i) { const auto q = (size_t) ((ab + i) % fftN) * 2; re[(size_t) i] = ring[q] * fenster[(size_t) i]; im[(size_t) i] = ring[q + 1] * fenster[(size_t) i]; alles += re[(size_t) i] * re[(size_t) i] + im[(size_t) i] * im[(size_t) i]; }
     ms = ms / (2 * kSchritt) * 2 * kSchritt; auto* ziel = b->b + (ms % blockMs) / kSchritt * kBaender; if (alles < 1e-12) { for (int k = 0; k < kBaender; ++k) ziel[k].store (0, std::memory_order_relaxed); return; }      // every 10 ms, written into both places
-    fft.rechne (re.data(), im.data()); const double bin = fs / fftN;
+    fft->rechne (re.data(), im.data()); const double bin = fs / fftN;
     const auto p = [&] (int k) { const auto a = (size_t) k, z = (size_t) (fftN - k); return re[a] * re[a] + im[a] * im[a] + re[z] * re[z] + im[z] * im[z]; };
     for (int k = 0; k < kBaender; ++k)
     {
@@ -98,7 +98,7 @@ bool Schreiber::uebertrage (Karte& k, double* unterschied)
         {
             for (int i = 0; i < blockMs; ++i)
             {
-                if (b->e[0][i].load (std::memory_order_relaxed) == ungehoert) continue; const auto o = (size_t) (q * blockMs + i); const bool war = k.eff[0][o] != ungehoert; const double alt = war ? k.pegel ((int) o) : 0;
+                if (b->e[0][i].load (std::memory_order_relaxed) == ungehoert) continue; const auto o = (size_t) (q * blockMs + i); if (o >= (size_t) ende) break; const bool war = k.eff[0][o] != ungehoert; const double alt = war ? k.pegel ((int) o) : 0;
                 for (int c = 0; c < 2; ++c) { k.spitze[c][o] = b->p[c][i].exchange (ungehoert, std::memory_order_relaxed); k.eff[c][o] = b->e[c][i].exchange (ungehoert, std::memory_order_relaxed); k.mittel[c][o] = b->m[c][i].load (std::memory_order_relaxed); }
                 if (war && alt > -50) { u += std::min (30.0, std::abs (k.pegel ((int) o) - alt)); ++z; }
                 if (i % kSchritt == 0) for (int f = 0; f < kBaender; ++f) if (const auto v = b->b[i / kSchritt * kBaender + f].exchange (0, std::memory_order_relaxed); v != 0) k.band[o / kSchritt * kBaender + (size_t) f] = v;
@@ -106,6 +106,17 @@ bool Schreiber::uebertrage (Karte& k, double* unterschied)
             }
         }
     if (unterschied) *unterschied = z > 500 ? u / z : -1; return true;
+}
+
+void runde (Karte& k)
+{
+    for (int c = 0; c < 2; ++c) { for (auto* v : { &k.eff[c], &k.spitze[c] }) for (auto& x : *v) if (x != ungehoert) x = (std::int16_t) (std::lround (x * 0.1) * 10); for (auto& x : k.mittel[c]) x = (std::uint8_t) (x & ~3); } for (auto& x : k.band) x = (std::uint8_t) (x & ~1);
+}
+void verschiebe (Karte& k, int um)
+{
+    if (um == 0 || std::abs (um) >= k.ms) return; const auto schieb = [] (auto& v, std::ptrdiff_t n, auto leer) { const auto g = (std::ptrdiff_t) v.size(); if (std::abs (n) >= g) return; if (n > 0) { std::move_backward (v.begin(), v.end() - n, v.end()); std::fill (v.begin(), v.begin() + n, leer); } else if (n < 0) { std::move (v.begin() - n, v.end(), v.begin()); std::fill (v.end() + n, v.end(), leer); } };
+    for (int c = 0; c < 2; ++c) { schieb (k.eff[c], um, ungehoert); schieb (k.spitze[c], um, ungehoert); schieb (k.mittel[c], um, (std::uint8_t) 0); }
+    schieb (k.band, (std::ptrdiff_t) std::lround (um / (2.0 * kSchritt)) * 2 * kBaender, (std::uint8_t) 0); schieb (k.ton, (std::ptrdiff_t) std::lround (um / (double) tonSchritt), (std::uint16_t) 0);
 }
 
 // ---------------------------------------------------------------- reading the map
@@ -337,7 +348,7 @@ const std::vector<Klangart>& klangarten()
 double schwelleFuer (const Karte& k, const Analyse& a, KettenWerte w, int m, double ziel, double tempo, const std::atomic<bool>* ab)
 {
     // the part of the song with the most to do is enough for the search, a pass over everything at the end corrects the rest
-    double lo = -80, hi = 0; Vorschau v; const int teil = std::min (k.ms, 60000); int von = 0; if (k.ms > teil) { double best = -1; for (int s = 0; s + teil <= k.ms; s += 10000) { double q = 0; for (int i = s / 100; i < (s + teil) / 100 && i < (int) a.klingt.size(); ++i) q += a.klingt[(size_t) i]; if (q > best) { best = q; von = s; } } }
+    w.m[(size_t) m].f[rAn] = 1; double lo = -80, hi = 0; Vorschau v; const int teil = std::min (k.ms, 60000); int von = 0; if (k.ms > teil) { double best = -1; for (int s = 0; s + teil <= k.ms; s += 10000) { double q = 0; for (int i = s / 100; i < (s + teil) / 100 && i < (int) a.klingt.size(); ++i) q += a.klingt[(size_t) i]; if (q > best) { best = q; von = s; } } }
     const auto miss = [&] (double t, int vonMs, int bisMs) { w.m[(size_t) m].f[rThreshold] = t; Auftrag q; q.abbruch = ab; q.von = vonMs; q.bis = bisMs; if (! rechneVoraus (k, a, w, tempo, q, v)) return -1.0; double s = 0; int z = 0; for (int i = vonMs; i < bisMs; ++i) if (i / 100 < (int) a.klingt.size() && a.klingt[(size_t) (i / 100)] && k.gehoert (i)) { s -= v.grM[m][(size_t) i]; ++z; } return z > 0 ? s / z * w.m[(size_t) m].f[rStaerke] * 0.01 : 0.0; };
     for (int i = 0; i < 9; ++i) { const double t = (lo + hi) / 2, g = miss (t, von, von + teil); if (g < 0) return 0; if (g < ziel) hi = t; else lo = t; }
     double t = (lo + hi) / 2; if (k.ms > teil) for (int i = 0; i < 3; ++i) { const double g = miss (t, 0, k.ms); if (g < 0) return 0; const double ratio = std::max (0.2, std::min (1.0, w.m[(size_t) m].f[rRatio])); t = std::clamp (t + (g - ziel) / ratio, -80.0, 0.0); } return std::round (t * 10) / 10;

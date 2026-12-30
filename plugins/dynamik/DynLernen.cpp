@@ -23,10 +23,13 @@ void Lernwerk::arbeite (std::function<void()> f)
     if (! pool) pool = std::make_unique<juce::ThreadPool> (juce::ThreadPoolOptions().withNumberOfThreads (1).withThreadName ("Dynamik lernt")); abbruch = false; ++laufend; pool->addJob ([this, f] { f(); --laufend; });
 }
 void Lernwerk::setze (std::shared_ptr<const Ergebnis> e) { { const std::scoped_lock l (schloss); ergebnis = std::move (e); } ++nr; }
-void Lernwerk::vergiss() { if (pool) { abbruch = true; pool->removeAllJobs (true, 20000); laufend = 0; suchtV = false; } { const std::scoped_lock l (schloss); paket.reset(); vor.reset(); } Karte weg; schreiber.uebertrage (weg, nullptr); setze (nullptr); gerechnetFuer = {}; naechstes = std::make_unique<Gelerntes>(); bereit = true; }
+void Lernwerk::vergiss()
+{
+    const std::scoped_lock st (steuerung); if (pool) { abbruch = true; pool->removeAllJobs (true, 20000); laufend = 0; suchtV = false; } { const std::scoped_lock l (schloss); paket.reset(); vor.reset(); } Karte weg; schreiber.uebertrage (weg, nullptr); setze (nullptr); gerechnetFuer = {}; { const std::scoped_lock l (schloss); naechstes = std::make_unique<Gelerntes>(); bereit = true; } }
 
 void Lernwerk::takt (bool laeuft, bool export_, bool gebraucht)
 {
+    const std::unique_lock st (steuerung, std::try_to_lock); if (! st.owns_lock()) return; if (verworfen.exchange (false)) gerechnetFuer = {};
     ++uhr; if (export_) return; if (laeuft) { stillSeit = 0; } else ++stillSeit;
     if (laufend.load() > 0) return;
     if (stillSeit >= 1 && schreiber.neuesDa()) { const auto q = quelle(); arbeite ([this, q] { uebernimm (q); rechne (q); }); gerechnetFuer = abdruck (q); return; }
@@ -40,7 +43,7 @@ void Lernwerk::takt (bool laeuft, bool export_, bool gebraucht)
 }
 void Lernwerk::rechneSofort()
 {
-    const auto q = quelle(); const bool offen = laufend.load() > 0; if (pool) { abbruch = true; pool->removeAllJobs (true, 20000); laufend = 0; suchtV = false; } abbruch = false; const auto a = abdruck (q); if (a != gerechnetFuer || offen) { gerechnetFuer = a; rechne (q); }
+    const std::scoped_lock st (steuerung); const auto q = quelle(); const bool offen = laufend.load() > 0 || verworfen.exchange (false); if (pool) { abbruch = true; pool->removeAllJobs (true, 20000); laufend = 0; suchtV = false; } abbruch = false; const bool neu = schreiber.neuesDa(); if (neu) uebernimm (q); const auto a = abdruck (q); if (a != gerechnetFuer || offen || neu) { gerechnetFuer = a; rechne (q); }
 }
 
 void Lernwerk::uebernimm (const Quelle& q)
@@ -65,7 +68,7 @@ void Lernwerk::uebernimm (const Quelle& q)
         {
             const auto an = analysiere (*k); std::vector<int> orte; for (auto& a : an.anschlaege) if (a.ms > 200 && a.ms + 200 < std::min (k->ms, frisch.ms) && frisch.gehoert (a.ms - 100) && frisch.gehoert (a.ms + 100)) { orte.push_back (a.ms); if (orte.size() > 60) break; }
             if (orte.size() >= 5) { double best = 1e18, null_ = 0; int wo = 0; for (int v = -80; v <= 80; ++v) { double s = 0; for (int o : orte) for (int i = -15; i < 25; ++i) if (k->gehoert (o + i)) s += std::abs (std::max (-70.0, frisch.gehoert (o + i + v) ? frisch.hoechste (o + i + v) : -70.0) - std::max (-70.0, k->hoechste (o + i))); if (v == 0) null_ = s; if (s < best) { best = s; wo = v; } } if (wo != 0 && best < null_ * 0.5) versatz = wo; }
-            if (versatz != 0) for (int c = 0; c < 2; ++c) for (auto* v : { &k->spitze[c], &k->eff[c] }) { if (versatz > 0) std::rotate (v->rbegin(), v->rbegin() + versatz, v->rend()); else std::rotate (v->begin(), v->begin() - versatz, v->end()); }
+            verschiebe (*k, versatz);
         }
         k->laenge (frisch.ms); double u = 0; int z = 0;
         for (int i = 0; i < frisch.ms; ++i)
@@ -78,15 +81,15 @@ void Lernwerk::uebernimm (const Quelle& q)
         }
         if (z > 1000) unterschied = u / z;
     }
-    auto e = std::make_shared<Ergebnis>(); e->karte = k; e->analyse = std::make_shared<Analyse> (analysiere (*k)); e->unterschied = unterschied; e->versatzMs = versatz; setze (e);
+    runde (*k); auto e = std::make_shared<Ergebnis>(); e->karte = k; e->analyse = std::make_shared<Analyse> (analysiere (*k)); e->unterschied = unterschied; e->versatzMs = versatz; setze (e);
     const auto roh = packe (*k); juce::MemoryBlock m; { juce::MemoryOutputStream o (m, false); juce::GZIPCompressorOutputStream g (o, 6); g.write (roh.data(), roh.size()); } const std::scoped_lock l (schloss); paket = std::move (m);
 }
 void Lernwerk::rechne (const Quelle& q, bool)
 {
     const auto s = stand(); if (! s || ! s->karte || s->karte->ms == 0) return; const int betrieb = (int) q.werte.g[gBetrieb]; auto n = std::make_unique<Gelerntes>(); auto v = std::make_shared<Vorschau>(); Auftrag a; a.abbruch = &abbruch;
     if (betrieb != bLive) { a.beste = betrieb == bBeste; for (auto& m : q.werte.m) if ((int) m.f[rArt] == artKompressor && m.f[rRatio] > 0 && m.f[rHoerpunkt] <= 0) a.voraus = std::max (a.voraus, std::min (50.0, m.f[rAttack])); }      // sees the attacks coming, without latency
-    if (! rechneVoraus (*s->karte, *s->analyse, q.werte, q.tempo, a, *v)) { gerechnetFuer = {}; return; }
-    n->ms = s->karte->ms; n->betrieb = betrieb; n->werte = q.werte; n->ton = s->karte->ton; n->pegel.resize ((size_t) n->ms); for (int i = 0; i < n->ms; ++i) n->pegel[(size_t) i] = s->karte->gehoert (i) ? std::max (s->karte->eff[0][(size_t) i], s->karte->eff[1][(size_t) i]) : ungehoert;
+    if (! rechneVoraus (*s->karte, *s->analyse, q.werte, q.tempo, a, *v)) { verworfen = true; return; }
+    n->ms = s->karte->ms; n->betrieb = betrieb; n->tempo = q.tempo; n->werte = q.werte; n->ton = s->karte->ton; n->pegel.resize ((size_t) n->ms); for (int i = 0; i < n->ms; ++i) n->pegel[(size_t) i] = s->karte->gehoert (i) ? std::max (s->karte->eff[0][(size_t) i], s->karte->eff[1][(size_t) i]) : ungehoert;
     n->vibrato.assign ((size_t) (n->ms / 100 + 1), 0); for (auto& b : s->analyse->vibrato) for (int i = (int) (b.von * 10); i < (int) (b.bis * 10) && i < (int) n->vibrato.size(); ++i) n->vibrato[(size_t) i] = 1;
     if (betrieb != bLive) for (int m = 0; m < module; ++m) if (! v->grM[m].empty() && q.werte.m[(size_t) m].f[rRatio] > 0) { const int quelle_ = (int) q.werte.m[(size_t) m].z[zQuelle]; n->da[m] = quelle_ == qEigen || quelle_ == qRaster || (quelle_ >= qModul && quelle_ < qModul + module); n->kurve[m] = v->grM[m]; }
     auto e = std::make_shared<Ergebnis> (*s); e->urteil = urteile (*s->karte, *s->analyse, *v, q.umstand);
@@ -95,23 +98,23 @@ void Lernwerk::rechne (const Quelle& q, bool)
         Spurdaten::Regelung r; r.instanzId = q.instanzId; r.kanalUid = q.kanalUid; std::vector<float> l; for (int i = 0; i < v->ms; i += 10) { float g = 0; int z = 0; for (int j = i; j < std::min (v->ms, i + 10); ++j) { g += v->gr[(size_t) j]; ++z; } g /= (float) std::max (1, z); r.gr.push_back ((std::int16_t) juce::roundToInt (g * 100)); if (i / 100 < (int) s->analyse->klingt.size() && s->analyse->klingt[(size_t) (i / 100)]) l.push_back (g); }
         for (auto& m : q.werte.m) r.module += (int) m.f[rArt] == artKompressor && m.f[rRatio] > 0; if (r.module > 0 && l.size() > 10) { std::sort (l.begin(), l.end()); double su = 0; for (float x : l) su += x; r.schnitt = (float) (su / (double) l.size()); r.von = l[l.size() / 20]; r.bis = l[l.size() * 19 / 20]; Spurdaten::schreibeRegelung (r); } else Spurdaten::loescheRegelung (q.instanzId);
     }
-    e->vorschau = std::move (v); setze (e); { const std::scoped_lock l (schloss); naechstes = std::move (n); } bereit = true;
+    e->vorschau = std::move (v); setze (e); { const std::scoped_lock l (schloss); naechstes = std::move (n); bereit = true; }
 }
-void Lernwerk::tausche() { if (! bereit.load()) return; const std::unique_lock l (schloss, std::try_to_lock); if (! l.owns_lock()) return; bereit = false; std::swap (aktiv, naechstes); }     // the old one is freed later, not here
+void Lernwerk::tausche (bool warte) { if (! bereit.load()) return; std::unique_lock l (schloss, std::defer_lock); if (warte) l.lock(); else (void) l.try_lock(); if (! l.owns_lock()) return; bereit = false; std::swap (aktiv, naechstes); }     // the old one is freed later, not here
 void Lernwerk::frageVorschlag (int art)
 {
-    const auto s = stand(); if (! s || ! s->karte || suchtV.exchange (true)) return; auto u = quelle().umstand; u.tempo = quelle().tempo; const auto k = klangarten()[(size_t) juce::jlimit (0, (int) klangarten().size() - 1, art)];
+    const std::scoped_lock st (steuerung); const auto s = stand(); if (! s || ! s->karte || suchtV.exchange (true)) return; auto u = quelle().umstand; u.tempo = quelle().tempo; const auto k = klangarten()[(size_t) juce::jlimit (0, (int) klangarten().size() - 1, art)];
     arbeite ([this, s, u, k] { auto v = std::make_shared<Vorschlag> (schlageVor (*s->karte, *s->analyse, k, u, &abbruch)); if (! abbruch) { const std::scoped_lock l (schloss); vor = v; } suchtV = false; ++nr; });
 }
 void Lernwerk::frageSchwelle (int m, double db)
 {
-    const auto s = stand(); if (! s || ! s->karte || suchtV.exchange (true)) return; const auto q = quelle();
+    const std::scoped_lock st (steuerung); const auto s = stand(); if (! s || ! s->karte || suchtV.exchange (true)) return; const auto q = quelle();
     arbeite ([this, s, q, m, db] { const double t = schwelleFuer (*s->karte, *s->analyse, q.werte, m, db, q.tempo, &abbruch); if (! abbruch) { schwelleModul = m; schwelleWert = t; schwelleDa = true; } suchtV = false; });
 }
 bool Lernwerk::holeSchwelle (int& m, double& t) { if (! schwelleDa.exchange (false)) return false; m = schwelleModul; t = schwelleWert; return true; }
 void Lernwerk::lade (const void* d, size_t n)
 {
-    vergiss(); if (n == 0) return; juce::MemoryBlock roh; { juce::MemoryInputStream i (d, n, false); juce::GZIPDecompressorInputStream g (i); g.readIntoMemoryBlock (roh, 80 * 1024 * 1024); } auto k = std::make_shared<Karte>(); if (! entpacke (static_cast<const std::uint8_t*> (roh.getData()), roh.getSize(), *k)) return;
+    const std::scoped_lock st (steuerung); vergiss(); if (n == 0) return; juce::MemoryBlock roh; { juce::MemoryInputStream i (d, n, false); juce::GZIPDecompressorInputStream g (i); g.readIntoMemoryBlock (roh, 140 * 1024 * 1024); } auto k = std::make_shared<Karte>(); if (! entpacke (static_cast<const std::uint8_t*> (roh.getData()), roh.getSize(), *k)) return;
     { const std::scoped_lock l (schloss); paket.replaceAll (d, n); } auto e = std::make_shared<Ergebnis>(); e->karte = k; e->analyse = std::make_shared<Analyse> (analysiere (*k)); setze (e); levelZeit = {};
 }
 }

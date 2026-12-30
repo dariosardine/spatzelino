@@ -202,8 +202,10 @@ template <typename T> void Prozessor::verarbeite (juce::AudioBuffer<T>& b, juce:
     // ---- the learned song. A new map waits for the next stop; new settings may take over at once, because the live detection has already stepped in.
     const bool sprung = pos >= 0 && pos != letztePos; if (sprung) vgl = {}; letztePos = takt.laeuft && pos >= 0 ? pos + n : -1; const bool schreibt = takt.laeuft && pos >= 0 && ! aus;
     {
+        // an export knows the real tempo only now, and a project may have been loaded after the preparation
+        if (isNonRealtime() && sprung && (int) w.g[gBetrieb] != bLive && lern->hatKarte()) { const auto* da = lern->gelerntes(); if (da == nullptr || std::abs (da->tempo - tempoJetzt) > 0.01) lern->rechneSofort(); }
         const auto* l = lern->gelerntes(); regelungPasst = l != nullptr && l->betrieb == (int) w.g[gBetrieb] && gleicheRegelung (l->werte, w);
-        if (lern->wartetAufTausch() && (! takt.laeuft || ! regelungPasst || (isNonRealtime() && sprung))) { lern->tausche(); l = lern->gelerntes(); regelungPasst = l != nullptr && l->betrieb == (int) w.g[gBetrieb] && gleicheRegelung (l->werte, w); }
+        if (lern->wartetAufTausch() && (! takt.laeuft || ! regelungPasst || (isNonRealtime() && sprung))) { lern->tausche (isNonRealtime()); l = lern->gelerntes(); regelungPasst = l != nullptr && l->betrieb == (int) w.g[gBetrieb] && gleicheRegelung (l->werte, w); }
         if (auto* q = const_cast<Gelerntes*> (l)) q->passt = regelungPasst;
     }
     if (schreibt && isNonRealtime()) lern->schreiber.sorge ((int) ((double) pos * 1000 / fs));
@@ -261,7 +263,7 @@ template <typename T> void Prozessor::verarbeite (juce::AudioBuffer<T>& b, juce:
 
 void Prozessor::vergleicheKarte (const Gelerntes& l) noexcept
 {
-    const int ms = lern->schreiber.jetztMs() - 1; if (ms == vgl.ms || ms < 0) return; if (vgl.ms >= 0 && ms != vgl.ms + 1) { vgl.live = vgl.karte = 0; } vgl.ms = ms;      // about once per ms
+    const int ms = lern->schreiber.jetztMs() - 1; if (ms == vgl.ms || ms < 0) return; if (vgl.ms >= 0 && (ms < vgl.ms || ms > vgl.ms + 5)) { vgl.live = vgl.karte = 0; } vgl.ms = ms;      // about once per ms
     if (ms >= l.ms || l.pegel[(size_t) ms] == ungehoert) { vgl.stimmt = false; karteStimmt.store (false, std::memory_order_relaxed); vgl.gut = 0; return; }
     constexpr double c = 0.02; const auto e = [] (double db) { return std::exp (2 * db * nep); }; vgl.live += c * (e (lern->schreiber.jetzt()) - vgl.live); vgl.karte += c * (e (l.pegel[(size_t) ms] * 0.01) - vgl.karte);
     const double grenze = l.betrieb == bGemischt ? 6 : 1.5, db = 10 * std::log10 ((vgl.live + 1e-7) / (vgl.karte + 1e-7)); vgl.db += 0.02 * (db - vgl.db);        // -70 dB counts as silence
@@ -277,11 +279,11 @@ KettenWerte Prozessor::kettenWerte() const
 }
 void Prozessor::liesLevel() const
 {
-    const auto j = juce::Time::getMillisecondCounter(); if (levelGelesen != 0 && j - levelGelesen < 3000) return; levelGelesen = juce::jmax (1u, j); levelErlaubt = 0; if (platz < 0) return;
+    const std::scoped_lock l (levelSchloss); const auto j = juce::Time::getMillisecondCounter(); if (levelGelesen != 0 && j - levelGelesen < 3000) return; levelGelesen = juce::jmax (1u, j); levelErlaubt = 0; if (platz < 0) return;
     const auto uid = Verzeichnis::kopf().plaetze[platz].kanalUid.lies(); if (uid.isNotEmpty()) for (auto& d : Spurdaten::alle()) if (d.kanalUid == uid) { levelInstrument = d.instrument; levelErlaubt = d.erlaubt; }
 }
-int Prozessor::klangartJetzt() const { if (const int k = klangart.load(); k >= 0) return juce::jmin (k, (int) klangarten().size() - 1); liesLevel(); return klangartFuer (levelInstrument); }
-double Prozessor::fensterJetzt (bool& aus) const { aus = false; if (const double f1 = eigenesFenster.load(); f1 > 0) return f1; liesLevel(); if (levelErlaubt > 0.5) { aus = true; return levelErlaubt; } return klangarten()[(size_t) klangartJetzt()].fenster; }
+int Prozessor::klangartJetzt() const { if (const int k = klangart.load(); k >= 0) return juce::jmin (k, (int) klangarten().size() - 1); liesLevel(); const std::scoped_lock l (levelSchloss); return klangartFuer (levelInstrument); }
+double Prozessor::fensterJetzt (bool& aus) const { aus = false; if (const double f1 = eigenesFenster.load(); f1 > 0) return f1; liesLevel(); { const std::scoped_lock l (levelSchloss); if (levelErlaubt > 0.5) { aus = true; return levelErlaubt; } } return klangarten()[(size_t) klangartJetzt()].fenster; }
 Lernwerk::Quelle Prozessor::lernQuelle() const
 {
     Lernwerk::Quelle q; q.werte = kettenWerte(); q.tempo = std::round (tempo.load() * 100) / 100; q.instanzId = instanzId; if (platz >= 0) q.kanalUid = Verzeichnis::kopf().plaetze[platz].kanalUid.lies(); bool l = false; q.umstand.fenster = fensterJetzt (l); q.umstand.budget = g (gBudget); q.umstand.tempo = q.tempo; q.umstand.gemisch = klangarten()[(size_t) klangartJetzt()].gemisch; return q;
@@ -436,7 +438,7 @@ void Prozessor::getStateInformation (juce::MemoryBlock& b)
     x.setAttribute ("fenster", (double) fensterMass.load()); x.setAttribute ("ansicht", ansicht.load()); x.setAttribute ("kompakt", kompakt.load()); x.setAttribute ("einsingen", einsingen.load()); x.setAttribute ("ton", tiefsterTon.load()); x.setAttribute ("ab", ab);
     juce::String cc; for (int i = 0; i < 128; ++i) if (ccZiel[(size_t) i].load() >= 0) cc << i << ":" << ccZiel[(size_t) i].load() << " "; x.setAttribute ("cc", cc.trim());
     x.createNewChildElement ("Jetzt")->addTextElement (alsText (jetzt())); if (anderer) x.createNewChildElement ("Anderer")->addTextElement (alsText (*anderer));
-    x.setAttribute ("klangart", klangart.load()); x.setAttribute ("eigenesFenster", eigenesFenster.load()); juce::String gw; for (int i : gewollteWarnungen) gw << i << " "; x.setAttribute ("gewollt", gw.trim());
+    x.setAttribute ("klangart", klangart.load()); x.setAttribute ("tempo", tempo.load()); x.setAttribute ("eigenesFenster", eigenesFenster.load()); juce::String gw; for (int i : gewollteWarnungen) gw << i << " "; x.setAttribute ("gewollt", gw.trim());
     copyXmlToBinary (x, b);
     // the map behind it: older versions simply do not read it
     if (const auto k = lern->gepackt(); k.getSize() > 0) { b.append (k.getData(), k.getSize()); juce::MemoryOutputStream o; o.writeInt ((int) k.getSize()); o.writeInt (karteMarke); b.append (o.getData(), o.getDataSize()); }
@@ -444,13 +446,14 @@ void Prozessor::getStateInformation (juce::MemoryBlock& b)
 void Prozessor::setStateInformation (const void* d, int n)
 {
     const auto x = getXmlFromBinary (d, n); if (x == nullptr || ! x->hasTagName ("SpatzelinoDynamik")) return;
-    projektId = x->getStringAttribute ("projektId", projektId).substring (0, 39); instanzId = x->getStringAttribute ("instanzId", instanzId).substring (0, 39);
+    projektId = x->getStringAttribute ("projektId", projektId).substring (0, 39); const auto alteId = instanzId; instanzId = x->getStringAttribute ("instanzId", instanzId).substring (0, 39); const bool gleicheInstanz = alteId == instanzId; tempo = juce::jlimit (20.0, 400.0, x->getDoubleAttribute ("tempo", 120));
+    if (platz >= 0) for (int i = 0; i < Verzeichnis::maxPlaetze; ++i) { auto& q = Verzeichnis::kopf().plaetze[i]; if (i != platz && q.besitzer.load() != 0 && q.prozess.load() == Verzeichnis::eigenerProzess() && Verzeichnis::lebt (q) && q.instanzId.lies() == instanzId) { instanzId = juce::Uuid().toString(); break; } }      // copied track
     fensterMass = juce::jlimit (0.5f, 3.0f, (float) x->getDoubleAttribute ("fenster", 1)); ansicht = juce::jlimit (0, 3, x->getIntAttribute ("ansicht")); kompakt = x->getBoolAttribute ("kompakt"); einsingen = x->getBoolAttribute ("einsingen"); tiefsterTon = juce::jlimit (0.0, 2000.0, x->getDoubleAttribute ("ton")); ab = x->getIntAttribute ("ab") & 1;
     for (auto& c : ccZiel) c = -1; for (auto& t : juce::StringArray::fromTokens (x->getStringAttribute ("cc"), " ", "")) { const int c = t.upToFirstOccurrenceOf (":", false, false).getIntValue(), z1 = t.fromFirstOccurrenceOf (":", false, false).getIntValue(); if (t.contains (":") && c >= 0 && c < 128 && z1 >= 0 && z1 < anzeigeGr) ccZiel[(size_t) c] = z1; }
     Stand s; if (auto* e = x->getChildByName ("Jetzt"); e != nullptr && ausText (e->getAllSubText(), s)) lade (s);
     anderer.reset(); if (auto* e = x->getChildByName ("Anderer"); e != nullptr && ausText (e->getAllSubText(), s)) anderer = s;
     klangart = juce::jlimit (-1, (int) klangarten().size() - 1, x->getIntAttribute ("klangart", -1)); eigenesFenster = juce::jlimit (0.0, 24.0, x->getDoubleAttribute ("eigenesFenster")); gewollteWarnungen.clear(); for (auto& t : juce::StringArray::fromTokens (x->getStringAttribute ("gewollt"), " ", "")) if (t.isNotEmpty()) gewollteWarnungen.insert (t.getIntValue());
-    { const auto* c = static_cast<const char*> (d); int laenge = 0; if (n > 16 && (int) juce::ByteOrder::littleEndianInt (c + n - 4) == karteMarke) { laenge = (int) juce::ByteOrder::littleEndianInt (c + n - 8); if (laenge > 0 && laenge <= n - 16) lern->lade (c + n - 8 - laenge, (size_t) laenge); else laenge = 0; } if (laenge == 0 && lern->hatKarte()) lern->vergiss(); }
+    { const auto* c = static_cast<const char*> (d); int laenge = 0; if (n > 16 && (int) juce::ByteOrder::littleEndianInt (c + n - 4) == karteMarke) { laenge = (int) juce::ByteOrder::littleEndianInt (c + n - 8); if (laenge > 0 && laenge <= n - 16 && (! lern->hatKarte() || gleicheInstanz)) lern->lade (c + n - 8 - laenge, (size_t) laenge); } }       // a preset of another track must not replace what this one has learned
     verlauf.clear(); stelle = -1; merkeStand(); pruefeBau();
     if (platz >= 0) { auto& p = Verzeichnis::kopf().plaetze[platz]; p.ausProjektGeladen.store (1); p.projektId.schreibe (projektId.toRawUTF8()); p.instanzId.schreibe (instanzId.toRawUTF8()); }
 }
