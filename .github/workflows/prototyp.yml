@@ -1,0 +1,29 @@
+name: Prototyp schnell
+on:
+  push:
+    branches: [familie, 'familie-**']
+    paths: ['plugins/prototyp/**', '.github/workflows/prototyp.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: cmake -B build -A x64
+      - run: cmake --build build --config Release --parallel --target SpatzelinoPrototyp_VST3
+      - run: |
+          curl -sSfL -o pv.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip
+          mkdir pv && (cd pv && cmake -E tar xf ../pv.zip)
+          mkdir ablage && find build/plugins -maxdepth 5 -name '*.vst3' -type d -exec cp -r {} ablage/ \;
+          pv/pluginval.exe --strictness-level 5 --validate-in-process --validate "$(cygpath -w "$PWD/ablage/Spatzelino Prototyp.vst3")"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: Prototyp
+          path: ablage
