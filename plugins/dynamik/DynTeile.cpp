@@ -9,7 +9,7 @@ juce::String modulName (const Prozessor& p, int m) { return "M" + juce::String (
 static juce::String zahl (double v, int stellen) { const auto t = juce::String (std::abs (v), stellen); return (v < 0 && t.getDoubleValue() > 0 ? u ("−") : juce::String()) + t.replaceCharacter ('.', ','); }
 
 // ---------------------------------------------------------------- one value
-Feld::Feld (Prozessor& pr) : p (pr) { setRepaintsOnMouseActivity (false); }
+Feld::Feld (Prozessor& pr) : p (pr) { setRepaintsOnMouseActivity (false); setMouseClickGrabsKeyboardFocus (false); }
 void Feld::binde (Bindung n) { eingabe.reset(); b = std::move (n); live = nullptr; gegenlaeufig = nullptr; fremdbestimmt = false; setTooltip (b.skala ? u (b.skala->hilfe) : juce::String()); zuletzt = -1e9; repaint(); }
 void Feld::bindeFest (int m, int k) { auto* q = &p; const int i = modulRegler (m, k); const auto& s = festeSkala (artKompressor, k); binde ({ &s, [q, m, k] { return q->f (m, k); }, [q, i, m, k] (double v) { if (k == rVerhalten) { if ((int) v == vEigen) q->oeffneVerhalten (m); else q->waehleVerhalten (m, (int) v); } else q->setzeRegler (i, v); }, i, m, -1, u (s.name) }); }
 void Feld::bindeGlobal (int k) { auto* q = &p; const auto& s = globalSkala (k); binde ({ &s, [q, k] { return q->g (k); }, [q, k] (double v) { q->setzeRegler (k, v); }, k, -1, -1, u (s.name) }); }
@@ -106,7 +106,7 @@ void Bild::paint (juce::Graphics& g)
     for (int i = 0; i <= 3; ++i) { const float y = regel.getY() + regel.getHeight() * (float) i / 3; g.setColour (C::line.withAlpha (0.7f)); g.drawHorizontalLine ((int) y, regel.getX(), regel.getRight()); g.setColour (C::muted); g.drawText (i == 0 ? "0 dB" : u ("−") + zahl (umfang * i / 3, umfang < 20 && i < 3 ? 0 : 0), Rechteck (regel.getRight() + 5, y - 7, 44, 14), Justification::centredLeft); }
     for (double d : { 0.0, -20.0, -40.0 }) g.drawText (zahl (d, 0), Rechteck (welle.getRight() + 5, welle.getY() + welle.getHeight() * (float) (d / unten) - 7, 44, 14), Justification::centredLeft);
     if (! steht) gehalten = p.spalte.load (std::memory_order_acquire);
-    // Drawn column by column into a picture of its own. Long outlines are so slow in Direct2D that Cubase no longer gets to closing the window.
+    // Drawn column by column into a picture of its own: faster than long outlines
     const float sk = juce::jlimit (0.5f, 3.0f, g.getInternalContext().getPhysicalPixelScaleFactor()); const int w = juce::jmax (1, juce::roundToInt (f.getWidth() * sk)), h = juce::jmax (1, juce::roundToInt ((regel.getBottom() - welle.getY()) * sk));
     if (puffer.getWidth() != w || puffer.getHeight() != h) puffer = juce::Image (juce::Image::ARGB, w, h, true, juce::SoftwareImageType()); else puffer.clear (puffer.getBounds());
     const std::int64_t bis = gehalten, zeigen = std::max<std::int64_t> (8, (std::int64_t) (sekunden * Prozessor::jeSekunde)); const double jePixel = (double) zeigen / w; bool moduleDa[module] {}; for (int m = 0; m < module; ++m) moduleDa[m] = p.art (m) != artLeer;

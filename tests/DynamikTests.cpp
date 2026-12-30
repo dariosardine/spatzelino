@@ -63,6 +63,11 @@ int main (int n, char** v)
         const auto zeit = [&] (juce::Component& c) { const auto t = juce::Time::getMillisecondCounterHiRes(); for (int i = 0; i < 20; ++i) { juce::Graphics g (bild); c.paintEntireComponent (g, true); } return (juce::Time::getMillisecondCounterHiRes() - t) / 20; };
         std::cout << " alles " << juce::String (zeit (*e), 1); for (auto* c : e->getChildComponent (0)->getChildren()) if (c->isVisible() && c->getWidth() > 200) std::cout << ", " << c->getWidth() << "x" << c->getHeight() << " " << juce::String (zeit (*c), 2); std::cout << std::endl;
     }
+    {   // clicks land where they should
+        Prozessor p; p.neuesModul(); std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor()); e->addToDesktop (0); e->setVisible (true); warte (300); auto* inhalt = e->getChildComponent (0);
+        const auto klick = [&] (juce::Point<int> ort) { auto* c = inhalt->getComponentAt (ort); const auto o = c->getLocalPoint (inhalt, ort).toFloat(); auto quelle = juce::Desktop::getInstance().getMainMouseSource(); const auto t = juce::Time::getCurrentTime(); juce::MouseEvent m (quelle, o, juce::ModifierKeys::leftButtonModifier, 1, 0, 0, 0, 0, c, c, t, o, t, 1, false); c->mouseDown (m); c->mouseUp (m); warte (300); return c; };
+        auto* c = klick ({ 1022, 335 }); auto* r = dynamic_cast<Modulreihe*> (c); pruefe (r != nullptr && r->offen == -1, "Klick auf „Gesamt“ oeffnet die Karte"); klick ({ 300, 335 }); pruefe (r != nullptr && r->offen >= 0, "Klick auf ein Modul oeffnet es");
+    }
     if (n > 1)
     {
         const auto o = juce::File::getCurrentWorkingDirectory().getChildFile (juce::String::fromUTF8 (v[1])); o.createDirectory(); Prozessor p; p.setPlayHead (&k); p.setProcessingPrecision (juce::AudioProcessor::doublePrecision); p.prepareToPlay (48000, 512); if (p.platzNummer() >= 0) Verzeichnis::kopf().plaetze[p.platzNummer()].kanalName.schreibe ("Lead Vocal Klimax");

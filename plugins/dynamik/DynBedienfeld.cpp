@@ -10,12 +10,12 @@ static const Skala wegSkala[wege] { { "Weg A", Skala::linear, -60, 12, -6, 1, "d
 
 Bedienfeld::Bedienfeld (Prozessor& pr) : AudioProcessorEditor (pr), p (pr), inhalt (*this), bild (pr), kurve (pr), reihe (pr), liste (pr)
 {
-    p.oeffneBild(); if (! p.pool) p.pool = std::make_unique<juce::ThreadPool> (juce::ThreadPoolOptions().withNumberOfThreads (1)); setLookAndFeel (&Look::shared()); addAndMakeVisible (inhalt); for (auto* c : std::initializer_list<juce::Component*> { &bild, &kurve, &reihe }) inhalt.addAndMakeVisible (c); inhalt.addChildComponent (liste); setWantsKeyboardFocus (true);
+    p.oeffneBild(); if (! p.pool) p.pool = std::make_unique<juce::ThreadPool> (juce::ThreadPoolOptions().withNumberOfThreads (1)); setLookAndFeel (&Look::shared()); addAndMakeVisible (inhalt); for (auto* c : std::initializer_list<juce::Component*> { &bild, &kurve, &reihe }) inhalt.addAndMakeVisible (c); inhalt.addChildComponent (liste);     // no keyboard focus: the keys belong to Cubase
     static const char* rn[] = { "Aufgabe", "Module", "Labor" }; static const char* rh[] = { "Fertige Zusammenstellungen nach Instrument und Ziel.", "Die Kette mit den Hauptreglern.", "Jeder Einzelwert eines Moduls." };
     for (int i = 0; i < 3; ++i) { knopf (reiter[i], rn[i], rh[i], [this, i] { zeige (i); }); reiterLeiste.addAndMakeVisible (reiter[i]); reiter[i].setRadioGroupId (77, juce::dontSendNotification); }
     inhalt.addAndMakeVisible (reiterLeiste);
     static const char* sn[] = { "Auslöser", "Steuer-EQ", "Kennlinie", "Zeiten", "Stereo", "Ausgang" }; for (int i = 0; i < 6; ++i) { knopf (seiten[i], sn[i], "", [this, i] { zeigeLabor (i); }); seiten[i].setRadioGroupId (77, juce::dontSendNotification); }
-    knopf (zurueck, "↶", "Rückgängig (Strg+Z)", [this] { p.zurueck(); }); knopf (vor, "↷", "Wiederholen (Strg+Y)", [this] { p.vor(); });
+    knopf (zurueck, "↶", "Rückgängig", [this] { p.zurueck(); }); knopf (vor, "↷", "Wiederholen", [this] { p.vor(); });
     knopf (ab, "A", "Zwei Speicherplätze. Klick wechselt zwischen A und B. Beim ersten Wechsel startet B als Kopie von A.", [this] { p.wechsleAB(); }); knopf (abKopie, "A→B", "Kopiert das, was du gerade hörst, auf den anderen Platz.", [this] { p.kopiereAB(); });
     knopf (mehr, "Mehr", "Fenstergröße, Kompaktansicht, Zurücksetzen", [this] { mehrMenue(); });
     knopf (oeffnen, "Im Labor öffnen", "Übernimmt die Einzelwerte dieses Verhaltens, damit du jeden davon ändern kannst.", [this] { p.oeffneVerhalten (modul); p.merkeStand(); zeige (labor); });
@@ -38,7 +38,7 @@ Bedienfeld::Bedienfeld (Prozessor& pr) : AudioProcessorEditor (pr), p (pr), inha
 }
 Bedienfeld::~Bedienfeld() { stopTimer(); ++*probeNr; delete dialog.getComponent(); p.fensterOffen = false; p.kette.setzeHoeren (Kette::normal, 0); p.kette.lupe = false; tipps.setLookAndFeel (nullptr); setLookAndFeel (nullptr); }
 int Bedienfeld::hoeheJetzt() const { return p.kompakt.load() ? hoehe - bildHoehe - 10 : hoehe; }
-void Bedienfeld::knopf (juce::TextButton& b, const char* t, const char* h, std::function<void()> f) { inhalt.addAndMakeVisible (b); b.setButtonText (u (t)); b.setTooltip (u (h)); b.setWantsKeyboardFocus (false); if (f) b.onClick = std::move (f); }
+void Bedienfeld::knopf (juce::TextButton& b, const char* t, const char* h, std::function<void()> f) { inhalt.addAndMakeVisible (b); b.setButtonText (u (t)); b.setTooltip (u (h)); b.setWantsKeyboardFocus (false); b.setMouseClickGrabsKeyboardFocus (false); if (f) b.onClick = std::move (f); }
 void Bedienfeld::hoere (Knopf& b, const char* t, const char* h, int art)
 {
     knopf (b, t, h, {}); b.an = [&b] { return b.getToggleState(); };
@@ -49,12 +49,6 @@ void Bedienfeld::resized()
     const float m = (float) getWidth() / (float) breite; inhalt.setSize (breite, hoeheJetzt()); inhalt.setTransform (juce::AffineTransform::scale (m)); if (std::abs (m - p.fensterMass.load()) > 0.012f) p.fensterMass = m; ordne();
 }
 void Bedienfeld::paint (juce::Graphics& g) { g.fillAll (C::window); }
-bool Bedienfeld::keyPressed (const juce::KeyPress& k)
-{
-    if (k == juce::KeyPress ('z', juce::ModifierKeys::commandModifier, 0)) { p.zurueck(); return true; }
-    if (k == juce::KeyPress ('y', juce::ModifierKeys::commandModifier, 0) || k == juce::KeyPress ('z', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0)) { p.vor(); return true; }
-    return false;
-}
 void Bedienfeld::zeige (int a) { p.ansicht = a + 1; if (a == aufgabe && p.kette.hoeren() >= Kette::modulDifferenz) p.kette.setzeHoeren (Kette::normal, 0); if (a == labor && modul < 0) { const auto r = p.reihe(); if (! r.empty()) { modul = r.front(); reihe.offen = modul; } } baueFelder(); }
 void Bedienfeld::zeigeLabor (int s) { laborSeite = s; baueFelder(); }
 void Bedienfeld::oeffne (int m) { modul = m; reihe.offen = m; if (const int h = p.kette.hoeren(); h >= Kette::modulDifferenz) p.kette.setzeHoeren (m < 0 ? Kette::normal : (Kette::Hoeren) h, juce::jmax (0, m)); baueFelder(); }     // a listening aid follows the open module
@@ -160,11 +154,6 @@ void Bedienfeld::rechneProbe (bool sofort)
 void Bedienfeld::timerCallback()
 {
     ++uhr;
-   #if JUCE_WINDOWS
-    // Direct2D queues so many frames of the moving picture that Cubase no longer gets to its own messages: the window could not be closed.
-    // The plain renderer draws this window in about one or two milliseconds.
-    if (auto* fenster = getPeer(); fenster != nullptr && fenster->getCurrentRenderingEngine() != 0 && fenster->getAvailableRenderingEngines().size() > 1) fenster->setCurrentRenderingEngine (0);
-   #endif
     const double jetzt = juce::Time::getMillisecondCounterHiRes(); if (letzterTakt > 0) takt += 0.05 * (jetzt - letzterTakt - takt); letzterTakt = jetzt;
     // draws only what has changed: a queue full of repaints keeps Cubase from reacting
     if (bild.isVisible() && (bild.ganzerSong ? uhr % 15 == 0 : uhr % 2 == 0 && bild.neues())) bild.repaint();
