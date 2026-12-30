@@ -1,5 +1,6 @@
 // Tries presets on recordings and prints numbers only. Runs where the recordings are; nothing is stored or sent.
 // DynLabor <wav>=<preset> ...
+// DynLabor rechne <in.wav> <out.wav> <threshold> <ratio> <knee> <attack> <release>   renders one clean compressor, 32 bit float
 #include "DynBedienfeld.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <iostream>
@@ -7,6 +8,18 @@ using namespace Dynamik; using namespace Dyn;
 int main (int n, char** v)
 {
     juce::ScopedJuceInitialiser_GUI gui; juce::AudioFormatManager f; f.registerBasicFormats(); const auto alle = Vorlagen::alle();
+    if (n == 9 && juce::String (v[1]) == "rechne")
+    {
+        const auto pfad = [&] (int i) { return juce::File::getCurrentWorkingDirectory().getChildFile (juce::String::fromUTF8 (v[i])); }; const auto z = [&] (int i) { return juce::String (v[i]).getDoubleValue(); };
+        std::unique_ptr<juce::AudioFormatReader> r (f.createReaderFor (pfad (2))); if (r == nullptr) return 1;
+        auto stand = Prozessor::start(); const auto setze = [&] (int k, double q) { stand.n[(size_t) modulRegler (0, k)] = (float) festeSkala (artKompressor, k).norm (q); };
+        setze (rArt, artKompressor); setze (rVerhalten, vSauber); setze (rThreshold, z (4)); setze (rRatio, 1 - 1 / z (5)); setze (rKnee, z (6)); setze (rAttack, z (7)); setze (rRelease, z (8)); const int len = (int) r->lengthInSamples, block = 512;
+        Prozessor p; p.setProcessingPrecision (juce::AudioProcessor::doublePrecision); p.lade (stand, false); p.setNonRealtime (true); p.pruefeBau(); p.prepareToPlay (r->sampleRate, block); const int lat = p.getLatencySamples();
+        juce::AudioBuffer<float> b (2, len + lat + block); b.clear(); r->read (&b, 0, len, 0, true, true); juce::AudioBuffer<double> x; x.makeCopyOf (b); juce::MidiBuffer m;
+        for (int k = 0; k + block <= x.getNumSamples(); k += block) { double* c[2] { x.getWritePointer (0, k), x.getWritePointer (1, k) }; juce::AudioBuffer<double> q (c, 2, block); p.processBlock (q, m); }
+        b.makeCopyOf (x); pfad (3).deleteFile(); std::unique_ptr<juce::OutputStream> o = pfad (3).createOutputStream(); juce::WavAudioFormat w; const auto s = w.createWriterFor (o, juce::AudioFormatWriterOptions {}.withSampleRate (r->sampleRate).withNumChannels (2).withBitsPerSample (32).withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
+        return s != nullptr && s->writeFromAudioSampleBuffer (b, lat, len) ? 0 : 1;
+    }
     std::cout << "Datei | Preset | dB im Schnitt (aktiv) | haeufig hoechstens (95 %) | Maximum | Scheitel vorher | nachher | gleich laut dB | Last %\n";
     for (int i = 1; i < n; ++i)
     {
