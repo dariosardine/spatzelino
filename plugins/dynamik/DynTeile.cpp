@@ -5,13 +5,13 @@ namespace Dynamik
 {
 namespace C = Look::C;
 juce::Colour modulFarbe (int m) { static const juce::uint32 c[module] { 0xffb48cdc, 0xff6fd6c8, 0xffe0a040, 0xff5b9ee0, 0xffe86fae, 0xffa3d65c, 0xfff2994a, 0xff4cc9f0, 0xffe5484d, 0xfff5c33b, 0xff7b6cf6, 0xff9aa1b2 }; return juce::Colour (c[m % module]); }
-juce::String modulName (const Prozessor& p, int m) { return "M" + juce::String (m + 1) + " " + u (festeSkala (artKompressor, rVerhalten).wahltext ((int) p.f (m, rVerhalten))); }
+juce::String modulName (const Prozessor& p, int m) { return "M" + juce::String (m + 1) + " " + (p.art (m) == artStimme ? juce::String ("Silben") : u (festeSkala (artKompressor, rVerhalten).wahltext ((int) p.f (m, rVerhalten)))); }
 static juce::String zahl (double v, int stellen) { const auto t = juce::String (std::abs (v), stellen); return (v < 0 && t.getDoubleValue() > 0 ? u ("−") : juce::String()) + t.replaceCharacter ('.', ','); }
 
 // ---------------------------------------------------------------- one value
 Feld::Feld (Prozessor& pr) : p (pr) { setRepaintsOnMouseActivity (false); setMouseClickGrabsKeyboardFocus (false); }
 void Feld::binde (Bindung n) { eingabe.reset(); b = std::move (n); live = nullptr; gegenlaeufig = nullptr; fremdbestimmt = false; setTooltip (b.skala ? u (b.skala->hilfe) : juce::String()); zuletzt = -1e9; repaint(); }
-void Feld::bindeFest (int m, int k) { auto* q = &p; const int i = modulRegler (m, k); const auto& s = festeSkala (artKompressor, k); binde ({ &s, [q, m, k] { return q->f (m, k); }, [q, i, m, k] (double v) { if (k == rVerhalten) { if ((int) v == vEigen) q->oeffneVerhalten (m); else q->waehleVerhalten (m, (int) v); } else q->setzeRegler (i, v); }, i, m, -1, u (s.name) }); }
+void Feld::bindeFest (int m, int k) { auto* q = &p; const int i = modulRegler (m, k); const auto& s = festeSkala (k == rArt ? (int) artKompressor : p.skalenArt (m), k); binde ({ &s, [q, m, k] { return q->f (m, k); }, [q, i, m, k] (double v) { if (k == rVerhalten && q->art (m) != artStimme) { if ((int) v == vEigen) q->oeffneVerhalten (m); else q->waehleVerhalten (m, (int) v); } else q->setzeRegler (i, v); }, i, m, -1, u (s.name) }); }
 void Feld::bindeGlobal (int k) { auto* q = &p; const auto& s = globalSkala (k); binde ({ &s, [q, k] { return q->g (k); }, [q, k] (double v) { q->setzeRegler (k, v); }, k, -1, -1, u (s.name) }); }
 void Feld::bindeZusatz (int m, int z) { auto* q = &p; const auto& s = zusatzSkala (z); binde ({ &s, [q, m, z] { return q->z (m, z); }, [q, m, z] (double v) { q->setzeZ (m, z, v); }, -1, m, z, u (s.name) }); }
 void Feld::anfang() { const int i = b.regler >= 0 ? b.regler : b.zusatz >= 0 && p.freiFuer (b.modul, b.zusatz) >= 0 ? ersterFreier + p.freiFuer (b.modul, b.zusatz) : -1; if (i >= 0) p.regler[(size_t) i]->beginChangeGesture(); }
@@ -20,7 +20,7 @@ void Feld::setze (double v)
 {
     if (! b.setze) return;
     if (fremdbestimmt && b.modul >= 0) p.oeffneVerhalten (b.modul);            // moving a value of the behaviour opens it
-    if (b.modul >= 0 && b.regler == modulRegler (b.modul, rRatio) && v > 0) p.passeSchwelleAn (b.modul);
+    if (b.modul >= 0 && p.art (b.modul) == artKompressor && b.regler == modulRegler (b.modul, rRatio) && v > 0) p.passeSchwelleAn (b.modul);
     b.setze (v); repaint();
 }
 void Feld::pruefe() { if (! b.lies) return; const double v = b.lies(); const auto l = live ? live() : juce::String(); if (v != zuletzt || l != zuletztLive) { zuletzt = v; zuletztLive = l; repaint(); } }
@@ -213,14 +213,18 @@ void Modulreihe::paint (juce::Graphics& g)
         if (m == -1) { g.setFont (Look::font (13.5f, 1)); g.setColour (C::text); g.drawText ("Gesamt", t.removeFromTop (18), Justification::left); g.setFont (Look::font (12)); g.setColour (C::muted); g.drawText (zahl (p.kette.grGesamt.load(), 1) + " dB, " + zahl (p.latenzPlay() * 1000 / juce::jmax (1.0, p.rate()), 1) + " ms", t, Justification::left); continue; }
         const bool an = p.f (m, rAn) > 0.5; g.setColour (modulFarbe (m).withAlpha (an ? 1.0f : 0.3f)); g.fillEllipse (t.getX(), t.getY() + 5, 8, 8); if (! an) { g.setColour (C::muted); g.drawEllipse (t.getX(), t.getY() + 5, 8, 8, 1); }
         auto kopf = t.removeFromTop (18).withTrimmedLeft (14); g.setFont (Look::font (13.5f, 1)); g.setColour (an ? C::text : C::muted); const int weg = (int) p.z (m, zWeg); g.drawFittedText (modulName (p, m) + (weg > 0 ? "  || " + juce::String::charToString ((juce::juce_wchar) ('A' + weg - 1)) : juce::String()), kopf.toNearestInt(), Justification::left, 1, 0.7f);
-        const float gr = p.kette.modulKern[m].anzeige.gr.load(); g.setFont (Look::font (12)); g.setColour (C::muted); g.drawFittedText (an ? (p.f (m, rRatio) <= 0 && p.f (m, rVerhalten) != vEigen ? juce::String ("neutral") : zahl (gr, 1) + " dB") : juce::String ("aus"), t.removeFromTop (16).toNearestInt(), Justification::left, 1, 0.8f);
-        auto balken = Rechteck (r.getX() + 12, r.getBottom() - 6, r.getWidth() - 24, 2.5f); g.setColour (C::line); g.fillRoundedRectangle (balken, 1); g.setColour (modulFarbe (m)); g.fillRoundedRectangle (balken.withWidth (balken.getWidth() * juce::jlimit (0.0f, 1.0f, an ? -gr / 20 : 0)), 1);
+        const bool st = p.art (m) == artStimme; const float gr = st ? p.kette.stimmKern[m].gr.load() : p.kette.modulKern[m].anzeige.gr.load(); g.setFont (Look::font (12)); g.setColour (C::muted); g.drawFittedText (an ? (! st && p.f (m, rRatio) <= 0 && p.f (m, rVerhalten) != vEigen ? juce::String ("neutral") : zahl (gr, 1) + " dB") : juce::String ("aus"), t.removeFromTop (16).toNearestInt(), Justification::left, 1, 0.8f);
+        auto balken = Rechteck (r.getX() + 12, r.getBottom() - 6, r.getWidth() - 24, 2.5f); g.setColour (C::line); g.fillRoundedRectangle (balken, 1); g.setColour (modulFarbe (m)); g.fillRoundedRectangle (balken.withWidth (balken.getWidth() * juce::jlimit (0.0f, 1.0f, an ? std::abs (gr) / 20 : 0)), 1);
     }
 }
 void Modulreihe::mouseDown (const juce::MouseEvent& e)
 {
     gezogen = -9; bewegt = false; for (auto& [r, m] : karten()) if (r.contains (e.position)) gezogen = m; if (gezogen == -9) return;
-    if (gezogen == -2) { if (const int n = p.neuesModul(); n >= 0) { p.merkeStand(); waehle (n); } gezogen = -9; return; }
+    if (gezogen == -2)
+    {
+        gezogen = -9; juce::PopupMenu k; k.setLookAndFeel (&Look::shared()); k.addItem (1, "Kompressor"); k.addItem (2, "Silben, Plosive, Atmer");
+        k.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [this, s2 = juce::Component::SafePointer<Modulreihe> (this)] (int r) { if (! s2 || r == 0) return; if (const int n = p.neuesModul (r == 2 ? (int) artStimme : (int) artKompressor); n >= 0) { p.merkeStand(); waehle (n); } }); return;
+    }
     if (gezogen >= 0 && ! e.mods.isPopupMenu()) for (auto& [r, m] : karten()) if (m == gezogen && Rechteck (r.getX() + 4, r.getY() + 4, 24, 26).contains (e.position)) { p.setzeRegler (modulRegler (m, rAn), p.f (m, rAn) > 0.5 ? 0 : 1); p.merkeStand(); gezogen = -9; repaint(); return; }
     waehle (gezogen);
     if (gezogen >= 0 && e.mods.isPopupMenu())

@@ -46,6 +46,24 @@ int main (int n, char** v)
         }
         return 0;
     }
+    if (n >= 3 && juce::String (v[1]) == "stimme")         // DynLabor stimme <wav> ...   syllables and plosives on real voices: numbers only
+    {
+        std::cout << "Datei | Silben gegen Umfeld vorher | live 50 % | gelernt 50 % | gelernt 100 %, Ausdruck 0 | schnellste Bewegung dB je 10 ms | Plosive je Minute | staerkster Eingriff\n";
+        for (int i = 2; i < n; ++i)
+        {
+            const juce::File d (juce::File::getCurrentWorkingDirectory().getChildFile (juce::String::fromUTF8 (v[i]))); std::unique_ptr<juce::AudioFormatReader> r (f.createReaderFor (d)); if (r == nullptr) continue;
+            juce::AudioBuffer<float> b (2, (int) r->lengthInSamples); r->read (&b, 0, b.getNumSamples(), 0, true, true); juce::AudioBuffer<double> x; x.makeCopyOf (b); const double fs = r->sampleRate; const int len = x.getNumSamples();
+            const auto lerne = [&] (const juce::AudioBuffer<double>& y, Karte& k) { auto sch = std::make_unique<Schreiber>(); sch->bereite (fs); for (int p = 0; p + stueck <= len; p += stueck) { if (p % 480000 < stueck) sch->sorge ((int) (p * 1000.0 / fs)); sch->rechne (y.getReadPointer (0, p), y.getReadPointer (1, p), stueck, p); } sch->uebertrage (k, nullptr); };
+            Karte k; lerne (x, k); const auto an = analysiere (k);
+            // spread of 100 ms levels around their own 1.4 s, on the same places before and after
+            const auto streu = [&] (const Karte& q) { std::vector<double> L; for (int j = 0; j + 100 <= k.ms; j += 25) { double e = 0; int z = 0; for (int o = j; o < j + 100; ++o) if (q.gehoert (o)) { e += std::pow (10, q.pegel (o) * 0.1); ++z; } L.push_back (z > 50 ? 10 * std::log10 (e / z) : -200); } std::vector<double> ab; for (int j = 0; j < (int) L.size(); ++j) { if (L[(size_t) j] < an.laut - 30) continue; double s = 0; int z = 0; for (int o = std::max (0, j - 28); o < std::min ((int) L.size(), j + 29); ++o) if (L[(size_t) o] > an.laut - 30) { s += L[(size_t) o]; ++z; } ab.push_back (L[(size_t) j] - s / z); } double m = 0; for (double q2 : ab) m += q2 * q2; return std::sqrt (m / std::max<size_t> (1, ab.size())); };
+            const auto lauf = [&] (double silben, double ausdruck, double plo, bool gelernt, double* tempo, int* zahl_, double* tief) { KettenWerte w; w.m[0] = ModulWerte (artStimme); w.m[0].f[sSilben] = silben; w.m[0].f[sBewegung] = ausdruck; w.m[0].f[sPlosive] = plo; Gelerntes g; g.ms = k.ms; g.passt = true; g.betrieb = gelernt ? bGelernt : bLive; g.grundton = an.tiefsterTon; if (gelernt) { g.da[0] = true; g.kurve[0] = silbenKurve (k, w.m[0]); }
+                auto kt = std::make_unique<Kette>(); kt->bereite (fs, {}); juce::AudioBuffer<double> y; y.makeCopyOf (x); Takt t; double alt = 0; bool war = false; for (int p = 0; p + stueck <= len; p += stueck) { double* c[2] { y.getWritePointer (0, p), y.getWritePointer (1, p) }; kt->fuehre (&g, p * 1000 / fs, 1000 / fs, true, 0); kt->rechne (c[0], c[1], stueck, w, nullptr, t); if (tempo && p % 512 == 0) { const double q = kt->stimmKern[0].gr.load(); *tempo = std::max (*tempo, std::abs (q - alt) * 0.01 * fs / 512); alt = q; } const double q = kt->stimmKern[0].plosiv.load(); if (tief) *tief = std::min (*tief, q); if (zahl_ && q < -3 && ! war) ++*zahl_; war = q < -1; } return y; };
+            Karte a, c, e; double tempo = 0, tief = 0; int z = 0; lerne (lauf (50, 30, 0, false, nullptr, nullptr, nullptr), a); lerne (lauf (50, 30, 0, true, nullptr, nullptr, nullptr), c); lerne (lauf (100, 0, 0, true, &tempo, nullptr, nullptr), e); lauf (0, 0, 100, false, nullptr, &z, &tief);
+            const auto t2 = [] (double q) { return juce::String (q, 2); }; std::cout << d.getFileNameWithoutExtension() << " | " << t2 (streu (k)) << " | " << t2 (streu (a)) << " | " << t2 (streu (c)) << " | " << t2 (streu (e)) << " | " << t2 (tempo) << " | " << t2 (z * 60000.0 / k.ms) << " | " << t2 (tief) << "\n";
+        }
+        return 0;
+    }
     std::cout << "Datei | Preset | dB im Schnitt (aktiv) | haeufig hoechstens (95 %) | Maximum | Scheitel vorher | nachher | gleich laut dB | Last %\n";
     for (int i = 1; i < n; ++i)
     {

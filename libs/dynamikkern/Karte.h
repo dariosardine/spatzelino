@@ -77,11 +77,12 @@ struct Vorschau
 bool hoertGefiltert (const ModulWerte&);                                   // the detector does not hear the plain signal: calculated from the 24 bands, only about right
 struct Auftrag { bool beste = false; double voraus = 0; const std::atomic<bool>* abbruch = nullptr; int von = 0, bis = 1 << 30; };        // ms
 bool rechneVoraus (const Karte&, const Analyse&, const KettenWerte&, double tempo, const Auftrag&, Vorschau&);
+std::vector<float> silbenKurve (const Karte&, const ModulWerte&);           // dB per ms, looks both ways
 bool kannBesteKurve (const ModulWerte&);                                   // character stays character
 
 // What the plugin needs while playing
 bool gleicheRegelung (const KettenWerte&, const KettenWerte&);              // the same movement: only strength, makeup and mix of the last module may differ
-struct Gelerntes { bool passt = false; double tempo = 120; int ms = 0; std::vector<float> kurve[module]; bool da[module] {}; KettenWerte werte; int betrieb = 0; std::vector<std::int16_t> pegel; std::vector<std::uint16_t> ton; std::vector<char> vibrato; };
+struct Gelerntes { bool passt = false; double tempo = 120; int ms = 0; std::vector<float> kurve[module]; bool da[module] {}; KettenWerte werte; int betrieb = 0; std::vector<std::int16_t> pegel; std::vector<std::uint16_t> ton; std::vector<char> vibrato, laute; double grundton = 0; };     // laute: per 10 ms, 1 = breath, 2 = S
 
 // ---------------------------------------------------------------- judging
 struct Messwerte { double punch = 0, crest = 0, psr = 0, lra = 0, laut = -200; };

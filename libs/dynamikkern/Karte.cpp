@@ -173,6 +173,14 @@ bool hoertGefiltert (const ModulWerte& m)
     const auto& z = m.z; bool an = m.f[rLow] > 0 || m.f[rHigh] < 21900 || z[zGlockeDb] != 0 || z[zNeigung] != 0 || z[zKurve] != 0; if (z[zEqAn] > 0.5) for (int b = 0; b < eqBaender; ++b) an |= z[(size_t) (zEq + b * 6 + eTyp)] > 0; return an;
 }
 bool kannBesteKurve (const ModulWerte& m) { const int v = (int) m.f[rVerhalten]; return v != vPumpen && v != vBus && v != vOpto && v != vRoehre && v != vRoehrenOpto && m.z[zQuelle] == (double) qEigen && m.f[rRatio] > 0; }
+std::vector<float> silbenKurve (const Karte& k, const ModulWerte& w)
+{
+    std::vector<float> r ((size_t) k.ms, 0.0f); const double anteil = w.f[sSilben] * 0.01, ausdruck = w.f[sBewegung] * 0.01; if (anteil == 0 || k.ms < 200) return r; std::vector<double> e ((size_t) k.ms + 1, 0.0), L ((size_t) k.ms), s ((size_t) k.ms + 1, 0.0); std::vector<int> z ((size_t) k.ms + 1, 0);
+    for (int i = 0; i < k.ms; ++i) e[(size_t) i + 1] = e[(size_t) i] + (k.gehoert (i) ? energie (k.pegel (i)) : 0); double oben = ganzStill; for (int i = 0; i < k.ms; ++i) { const int a = std::max (0, i - 60), b = std::min (k.ms, i + 61); L[(size_t) i] = ausEnergie ((e[(size_t) b] - e[(size_t) a]) / (b - a)); oben = std::max (oben, L[(size_t) i]); }
+    for (int i = 0; i < k.ms; ++i) { const bool da = L[(size_t) i] > oben - 35 && ! drin (k.atmer, i * 0.001) && ! drin (k.pausen, i * 0.001); s[(size_t) i + 1] = s[(size_t) i] + (da ? L[(size_t) i] : 0); z[(size_t) i + 1] = z[(size_t) i] + da; }
+    std::vector<double> g ((size_t) k.ms + 1, 0.0); double halt = 0; for (int i = 0; i < k.ms; ++i) { const int a = std::max (0, i - 700), b = std::min (k.ms, i + 701), n = z[(size_t) b] - z[(size_t) a]; const bool da = z[(size_t) i + 1] > z[(size_t) i]; if (da && n > 100) halt = silbenZiel (L[(size_t) i], (s[(size_t) b] - s[(size_t) a]) / n, anteil, ausdruck); else if (n == 0) halt = 0; g[(size_t) i + 1] = g[(size_t) i] + halt; }
+    for (int i = 0; i < k.ms; ++i) { const int a = std::max (0, i - 40), b = std::min (k.ms, i + 41); r[(size_t) i] = (float) ((g[(size_t) b] - g[(size_t) a]) / (b - a)); } return r;
+}
 double Vorschau::schnitt (int m, const Karte& k, const Analyse& a) const
 {
     const auto& g = m < 0 ? gr : grM[m]; double s = 0; int z = 0; for (int i = 0; i < (int) g.size(); ++i) if (i / 100 < (int) a.klingt.size() && a.klingt[(size_t) (i / 100)] && k.gehoert (i)) { s -= g[(size_t) i]; ++z; } return z > 0 ? s / z : 0;
@@ -182,10 +190,10 @@ bool rechneVoraus (const Karte& k, const Analyse& a, const KettenWerte& werte, d
     constexpr int mal = 8; constexpr double fs = mal * 1000;               // eight samples stand for one millisecond
     v = {}; v.werte = werte; v.tempo = tempo; v.ms = k.ms; if (k.ms == 0) return true; auto w = werte; w.g[gBypass] = 0; w.g[gVorausschau] = 0;
     const int von = std::clamp (auf.von, 0, k.ms), bis = std::clamp (auf.bis, von, k.ms), voraus = std::clamp ((int) std::lround (auf.voraus), 0, 200); bool beste[module] {};
-    auto filter = std::make_unique<SteuerFilter>(); std::vector<double> kurve[module]; bool fremd[module] {}, aktiv[module] {}; int detektor[module] {}; double kq[kBaender]; for (int b = 0; b < kBaender; ++b) kq[b] = energie (kGewicht (bandMitte (b)));
+    auto filter = std::make_unique<SteuerFilter>(); std::vector<double> kurve[module]; bool fremd[module] {}, aktiv[module] {}, stimmt[module] {}; std::vector<float> silben[module]; size_t nA = 0, nS = 0; int detektor[module] {}; double kq[kBaender]; for (int b = 0; b < kBaender; ++b) kq[b] = energie (kGewicht (bandMitte (b)));
     for (int m = 0; m < module; ++m)
     {
-        auto& q = w.m[(size_t) m]; if ((int) q.f[rArt] != artKompressor) continue; aktiv[m] = q.f[rAn] > 0.5; if (! aktiv[m]) continue; v.grM[m].assign ((size_t) k.ms, 0.0f);
+        auto& q = w.m[(size_t) m]; if ((int) q.f[rArt] == artStimme && q.f[rAn] > 0.5) { v.grM[m].assign ((size_t) k.ms, 0.0f); stimmt[m] = true; if (auf.voraus > 0) silben[m] = silbenKurve (k, q); continue; } if ((int) q.f[rArt] != artKompressor) continue; aktiv[m] = q.f[rAn] > 0.5; if (! aktiv[m]) continue; v.grM[m].assign ((size_t) k.ms, 0.0f);
         beste[m] = auf.beste && kannBesteKurve (q);
         if (beste[m]) { verhaltenEinsetzen ((int) q.f[rVerhalten], q); q.f[rVerhalten] = vEigen; q.f[rErkennung] = 2; q.f[rHoerpunkt] = 0; q.z[zFenster] = std::max (12.0, q.z[zFenster]); q.f[rAttack] = 1; q.f[rRelease] = 4; q.f[rHold] = 0; q.z[zGedaechtnis] = q.z[zMaterial] = q.z[zGlaettung] = q.z[zZweiWege] = q.z[zTempoGr] = 0; q.z[zReleaseNote] = 0; }
         auto voll = q; verhaltenEinsetzen ((int) voll.f[rVerhalten], voll); detektor[m] = (int) voll.f[rErkennung];
@@ -198,7 +206,7 @@ bool rechneVoraus (const Karte& k, const Analyse& a, const KettenWerte& werte, d
         if (q.f[rWirk] > 0 && q.f[rWirk] != 3 && q.f[rWirk] != 4) v.ungefaehr = true;
         if (q.z[zTrockenLow] > 0 || q.z[zTrockenHigh] < 21900) { q.z[zTrockenLow] = 0; q.z[zTrockenHigh] = 22000; v.ungefaehr = true; }
     }
-    auto kette = std::make_unique<Kette>(); kette->bereite (fs, { voraus * mal, 0, voraus * mal }); for (auto& q : kette->modulKern) q.vorschau = true;
+    auto kette = std::make_unique<Kette>(); kette->bereite (fs, { voraus * mal, 0, voraus * mal }); for (auto& q : kette->modulKern) q.vorschau = true; for (auto& q : kette->stimmKern) q.vorschau = true;
     v.gr.assign ((size_t) k.ms, 0.0f); v.aus.assign ((size_t) k.ms, -200.0f); v.ausSp.assign ((size_t) k.ms, -200.0f); const double st = std::max (1e-6, werte.g[gStaerke] * 0.01); size_t vib = 0; Takt takt; takt.laeuft = true; takt.tempo = tempo; takt.ppqJeSample = tempo / 60 / fs;
     for (int i = std::max (0, von - 1500); i < bis + voraus; ++i)
     {
@@ -224,9 +232,12 @@ bool rechneVoraus (const Karte& k, const Analyse& a, const KettenWerte& werte, d
             if (detektor[m] == 3 && fake > 0) f *= echt / fake;
             q.vorschauF[0] = q.vorschauF[1] = f; q.fuehrung.vibrato = vb; q.fuehrung.halbeSchwingung = hz > 0 ? 500 / hz : 0;
         }
+        const auto ist = [i] (const std::vector<Bereich>& l, size_t& n) { while (n < l.size() && l[n].bis * 1000 <= i) ++n; return n < l.size() && i >= l[n].von * 1000; }; kette->atmerJetzt = ist (k.atmer, nA); kette->sJetzt = ist (k.sLaute, nS);
+        for (int m = 0; m < module; ++m) if (! silben[m].empty()) { auto& q = kette->stimmKern[m].fuehrung; q.kurve = silben[m].data(); q.kurveN = (int) silben[m].size(); q.pos = std::max (0, i - voraus); q.jeSample = 1.0 / mal; q.gilt = true; }
         takt.ppq = i * mal * takt.ppqJeSample; kette->rechne (x[0], x[1], mal, w, nullptr, takt);
         const int o = i - voraus; if (o < von || o >= bis || ! k.gehoert (o)) continue;
         double summe = 0; for (int m = 0; m < module; ++m) if (aktiv[m]) { const auto& q = kette->modulKern[m]; double g = 0, l = 0, r = 0; const double s = q.werte().f[rStaerke] * 0.01 * st; if (q.werte().f[rRatio] > 0 || q.aktiv()) for (int j = 0; j < mal; ++j) { l += q.regelung[0][j] / mal; r += q.regelung[1][j] / mal; } g = std::min (l, r); v.grM[m][(size_t) o] = (float) (s > 1e-3 ? g / s : 0); summe += (int) w.m[(size_t) m].z[zWeg] == 0 ? g : 0; }
+        for (int m = 0; m < module; ++m) if (stimmt[m]) { double g = 0; for (int j = 0; j < mal; ++j) g += kette->stimmKern[m].regelung[(size_t) j] / mal; const double q = w.m[(size_t) m].f[rStaerke] * 0.01 * st; v.grM[m][(size_t) o] = (float) (q > 1e-3 ? g / q : 0); if ((int) w.m[(size_t) m].z[zWeg] == 0) summe += g; }
         double en2[2] {}, h = 0; for (int c = 0; c < 2; ++c) for (double q : x[c]) { en2[c] += q * q / mal; h = std::max (h, std::abs (q)); } v.gr[(size_t) o] = (float) summe; v.aus[(size_t) o] = (float) ausEnergie (std::max (en2[0], en2[1])); v.ausSp[(size_t) o] = (float) inDb (h);
     }
     // the calmest curve that still takes away everything: lowest value of the neighbourhood, then an even mean over the same width
@@ -261,10 +272,12 @@ void Kette::fuehre (const Gelerntes* l, double ms, double je, bool gilt, double 
     const double hinten = ms - (bau.voraus + (double) os[0].hochLatenz() / fein) * je; const int o = (int) ms;
     for (int m = 0; m < module; ++m)
     {
-        auto& f = modulKern[m].fuehrung; if (l == nullptr) { f = {}; continue; }
+        auto& f = modulKern[m].fuehrung; if (l == nullptr) { const bool a = f.halten, b = f.kannHalten; f = {}; f.halten = a; f.kannHalten = b; stimmKern[m].fuehrung = {}; continue; }
         const size_t t = (size_t) std::max (0, o / tonSchritt), v = (size_t) std::max (0, o / 100); f.halbeSchwingung = gilt && t < l->ton.size() && l->ton[t] > 0 ? 5000.0 / l->ton[t] : 0; f.vibrato = gilt && v < l->vibrato.size() && l->vibrato[v];
         f.kurve = l->kurve[m].data(); f.kurveN = (int) l->kurve[m].size(); f.pos = hinten; f.jeSample = je / fein; f.versatzDb = versatz; f.gilt = gilt && l->betrieb != bLive && l->da[m] && l->passt && o < l->ms;
+        auto& q = stimmKern[m].fuehrung; q.kurve = f.kurve; q.kurveN = f.kurveN; q.pos = f.pos; q.jeSample = f.jeSample; q.gilt = f.gilt; q.grundton = l->grundton;
     }
+    const size_t t10 = (size_t) std::max (0, o / 10); const char laut_ = l != nullptr && gilt && t10 < l->laute.size() ? l->laute[t10] : 0; atmerJetzt = laut_ == 1; sJetzt = laut_ == 2;
 }
 
 // ---------------------------------------------------------------- judging
@@ -294,7 +307,7 @@ Urteil urteile (const Karte& k, const Analyse& a, const Vorschau& v, const Umsta
     const auto gewollt = [&] (double s) { return drin (u.gewollt, s); };
     // what is left of the movement
     { std::vector<double> x; for (int i = 0; i + 1 < n; ++i) if (a.klingt[(size_t) i] && a.klingt[(size_t) i + 1]) { double s = 0; for (int j = i * 100; j < i * 100 + 200; ++j) if (k.gehoert (j)) s += energie (v.aus[(size_t) j]); x.push_back (ausEnergie (s / 200)); } r.schwankungNach = anteilig (x, 0.9) - anteilig (x, 0.1); }
-    r.summe = v.schnitt (-1, k, a); double jeModul[module] {}; int staerkster = -1; for (int m = 0; m < module; ++m) if (! v.grM[m].empty()) { jeModul[m] = v.schnitt (m, k, a) * v.werte.m[(size_t) m].f[rStaerke] * 0.01; if (jeModul[m] > 0.05 && (staerkster < 0 || jeModul[m] > jeModul[staerkster])) staerkster = m; }
+    r.summe = v.schnitt (-1, k, a); double jeModul[module] {}; int staerkster = -1; for (int m = 0; m < module; ++m) if (! v.grM[m].empty()) { jeModul[m] = v.schnitt (m, k, a) * v.werte.m[(size_t) m].f[rStaerke] * 0.01; if (jeModul[m] > 0.05 && (int) v.werte.m[(size_t) m].f[rArt] == artKompressor && (staerkster < 0 || jeModul[m] > jeModul[staerkster])) staerkster = m; }
     { std::vector<Eingriff> l; for (int i = 0; i < n; ++i) { double g = 0; int o = 0; for (int j = i * 100; j < i * 100 + 100; ++j) if (v.gr[(size_t) j] < g) { g = v.gr[(size_t) j]; o = j; } if (g < -0.5) l.push_back ({ o * 0.001, g }); } std::sort (l.begin(), l.end(), [] (auto& x, auto& y) { return x.db < y.db; }); for (auto& e : l) { bool nah = false; for (auto& g : r.staerkste) nah |= std::abs (g.sek - e.sek) < 2; if (! nah) r.staerkste.push_back (e); if (r.staerkste.size() == 10) break; } }
 
     const auto warne = [&] (Warnung w) { if (w.sek >= 0 && gewollt (w.sek)) return; r.warnungen.push_back (std::move (w)); }; const auto name = [] (int m) { return "M" + std::to_string (m + 1); };
@@ -303,7 +316,7 @@ Urteil urteile (const Karte& k, const Analyse& a, const Vorschau& v, const Umsta
     if (r.summe > 0.1)
         for (int m = 0; m < module; ++m)
         {
-            if (jeModul[m] < 0.1) continue; const auto& q = v.werte.m[(size_t) m]; const auto& g = v.grM[m]; const double s = q.f[rStaerke] * 0.01; const bool pumpt = (int) q.f[rVerhalten] == vPumpen;
+            if (jeModul[m] < 0.1 || (int) v.werte.m[(size_t) m].f[rArt] != artKompressor) continue; const auto& q = v.werte.m[(size_t) m]; const auto& g = v.grM[m]; const double s = q.f[rStaerke] * 0.01; const bool pumpt = (int) q.f[rVerhalten] == vPumpen;
             if (schlaege && ! pumpt) { int spaet = 0, zz = 0; for (size_t i = 1; i < a.anschlaege.size(); ++i) { const int o = a.anschlaege[i].ms - 3; if (o <= 0 || a.anschlaege[i].ms - a.anschlaege[i - 1].ms > 1600) continue; ++zz; spaet += g[(size_t) o] * s < -1; } zurueck[m] = zz == 0 || spaet * 2 < zz; const double soll = std::round (a.abstand * 800); if (! zurueck[m] && q.z[zReleaseNote] == 0 && q.f[rRelease] > soll * 1.15 && q.f[rAttack] < 60 && u.gemisch == false) warne ({ 1, name (m) + ": Das Release ist zu lang. Beim nächsten Schlag ist die Regelung noch nicht zurück.", -1, m, rRelease, soll, "Release " + z1 (soll, 0) + " ms" }); }
             { double bewegt = 0; int zz = 0, wechsel = 0; float letzt = 0, umkehr = 0; int ri = 0; for (int i = 10; i < k.ms; i += 2) if (i / 100 < n && a.klingt[(size_t) (i / 100)]) { ++zz; const float d = g[(size_t) i] - letzt; letzt = g[(size_t) i]; if (std::abs (d) < 0.02f) continue; const int neu = d > 0 ? 1 : -1; if (neu != ri) { if (std::abs (g[(size_t) i] - umkehr) * s > 0.6) ++wechsel; umkehr = g[(size_t) i]; ri = neu; } bewegt += std::abs (d); } const double proS = zz > 0 ? wechsel / (zz * 0.002) : 0; if (proS > 28 && ! pumpt) { const double soll = std::min (400.0, std::round (std::max (40.0, q.f[rRelease] * 2))); if (soll > q.f[rRelease] * 1.2) warne ({ 2, name (m) + ": Das Release ist zu kurz. Die Regelung zittert innerhalb der Töne.", -1, m, rRelease, soll, "Release " + z1 (soll, 0) + " ms" }); } }
             if (a.tiefsterTon > 0 && a.tiefsterTon < 220) { const auto p = probiere (q, a.tiefsterTon, std::clamp (jeModul[m] * 2, 4.0, 12.0), u.tempo); const double hs = std::ceil (5000 / a.tiefsterTon) / 10; if (p.klirr > 1 && q.f[rHold] < hs) warne ({ 5, name (m) + ": Tiefe Töne verzerren, " + z1 (p.klirr) + " % beim tiefsten Ton (" + z1 (a.tiefsterTon, 0) + " Hz).", -1, m, rHold, hs, "Hold " + z1 (hs) + " ms" }); }
@@ -314,7 +327,7 @@ Urteil urteile (const Karte& k, const Analyse& a, const Vorschau& v, const Umsta
     {
         if (schlaege && r.vor.punch - r.nach.punch > 3 && staerkster >= 0) { const double soll = std::round (std::clamp (std::max (v.werte.m[(size_t) staerkster].f[rAttack] * 2, a.anstieg + 10), 5.0, 80.0)); warne ({ 3, "Der Anschlag geht verloren: Punch " + z1 (r.vor.punch) + " → " + z1 (r.nach.punch) + " dB.", -1, staerkster, rAttack, soll, "Attack " + z1 (soll, 0) + " ms" }); }
         const auto bereich = [&] (const std::vector<Bereich>& l) { return lautAenderung ([&] (int i) { return drin (l, i * 0.001) && k.pegel (i) > -95; }); };
-        if (! k.atmer.empty()) if (const double d = bereich (k.atmer) - normal; d > 3) warne ({ 7, "Atmer kommen " + z1 (d) + " dB hoch.", k.atmer.front().von, staerkster, -1, 0, "" });
+        if (! k.atmer.empty()) if (const double d = bereich (k.atmer) - normal; d > 3) warne ({ 7, "Atmer kommen " + z1 (d) + " dB hoch.", k.atmer.front().von, -1, 0, 0, "Atmer halten" });
         if (! k.pausen.empty()) if (const double d = bereich (k.pausen) - normal; d > 3) { const double soll = std::round (std::clamp (k.rauschen + 8, -100.0, -25.0)); warne ({ 8, "Rauschen in Pausen kommt " + z1 (d) + " dB hoch.", k.pausen.front().von, staerkster, k.rauschen > -100 ? 1000 + zPause : -1, soll, "In Pausen halten" }); }
         if (u.levelFahrt > 4 && r.summe > 5) warne ({ 10, "Level fährt schon bis " + z1 (u.levelFahrt) + " dB, dazu nimmt Dynamik im Schnitt " + z1 (r.summe) + " dB. Eins von beiden darf weniger tun.", -1, -1, -1, 0, "" });
         const double budget = u.budget > 0 ? u.budget : 10; if (r.summe > budget + 0.05 && staerkster >= 0) { const double soll = std::floor (v.werte.m[(size_t) staerkster].f[rStaerke] * std::max (0.2, 1 - (r.summe - budget) / jeModul[staerkster])); warne ({ 11, "Zusammen sind es " + z1 (r.summe) + " dB, das Budget ist " + z1 (budget) + " dB.", -1, staerkster, rStaerke, soll, name (staerkster) + " Stärke " + z1 (soll, 0) + " %" }); }
@@ -327,7 +340,7 @@ Urteil urteile (const Karte& k, const Analyse& a, const Vorschau& v, const Umsta
     }
     for (int m = 0; m < module; ++m)
     {
-        if (v.grM[m].empty()) continue; auto& s = r.satz[m]; if (v.werte.m[(size_t) m].f[rRatio] <= 0) { s = "Ratio 1:1, lässt alles durch."; continue; } if (jeModul[m] < 0.05) { s = "Greift im ganzen Song nicht ein."; continue; }
+        if (v.grM[m].empty()) continue; auto& s = r.satz[m]; if ((int) v.werte.m[(size_t) m].f[rArt] == artStimme) { double auf_ = 0, ab_ = 0; for (float x : v.grM[m]) { auf_ = std::max (auf_, (double) x); ab_ = std::min (ab_, (double) x); } const double q = v.werte.m[(size_t) m].f[rStaerke] * 0.01; s = auf_ < 0.05 && ab_ > -0.05 ? "Gleicht keine Silben an." : "Hebt Silben um höchstens " + z1 (auf_ * q) + " dB an und senkt um höchstens " + z1 (-ab_ * q) + " dB."; continue; } if (v.werte.m[(size_t) m].f[rRatio] <= 0) { s = "Ratio 1:1, lässt alles durch."; continue; } if (jeModul[m] < 0.05) { s = "Greift im ganzen Song nicht ein."; continue; }
         const auto& g = v.grM[m]; const double st = v.werte.m[(size_t) m].f[rStaerke] * 0.01; float t = 0; int bei = 0; for (int i = 0; i < k.ms; ++i) if (g[(size_t) i] < t) { t = g[(size_t) i]; bei = i; } s = "Senkt im Schnitt " + z1 (jeModul[m]) + " dB, höchstens " + z1 (-t * st) + " dB bei " + zeit (bei * 0.001) + "."; if (schlaege) s += zurueck[m] ? " Ist vor dem nächsten Schlag zurück." : " Kommt vor dem nächsten Schlag nicht zurück.";
     }
     return r;

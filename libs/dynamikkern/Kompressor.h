@@ -39,7 +39,7 @@ public:
     // ---- what the learned song knows, set for every piece
     struct Fuehrung
     {
-        double halbeSchwingung = 0; bool vibrato = false;                  // ms of the note that sounds now, 0 = unknown
+        double halbeSchwingung = 0; bool vibrato = false, halten = false, kannHalten = false;                  // ms of the note that sounds now, 0 = unknown
         const float* kurve = nullptr; int kurveN = 0; double pos = 0, jeSample = 0, versatzDb = 0;   // learned gain in dB per ms without "Stärke"; place in ms; live level against the map
         bool gilt = false;                                                 // the curve decides, otherwise the live movement
     } fuehrung;

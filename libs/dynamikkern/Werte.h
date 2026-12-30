@@ -29,6 +29,7 @@ constexpr int wahlPlaetze = 64;                  // a choice always has 64 place
 // 24 fixed places per module, in the order of docs/dynamik-regler.txt
 enum Fest { rAn, rArt, rMix, rStaerke, rMakeup, rWirk, rLow, rHigh, rWert1, rThreshold = rWert1, rRatio, rKnee, rAttack, rRelease, rHold,
             rVerhalten, rErkennung, rHoerpunkt, rKopplung, rReichweite, rPunch, rRest13, rRest14, rRest15, rRest16 };
+enum StimmFest { sAtmer = rWert1 + 6, sPlosive, sSilben, sBewegung };      // fixed places of the voice module; 1 to 6, 11 and 12 belong to the de-esser and wait
 enum Art { artLeer, artKompressor, artGate, artStimme, artAnschlag, artAufwaerts, artBaender, artSpektral, artAusweichen, artSpitzen, artFaerbung };
 
 // everything else of a compressor, lives in the project and can be put on a free automation place
@@ -38,7 +39,7 @@ enum Zusatz { zFenster, zSpitzenanteil, zZweiWege, zGewicht, zRelease2, zKneeFor
               zQuelle, zQuelleMix, zMidiNote, zRaster, zImpuls, zGlockeHz, zGlockeDb, zGlockeQ, zNeigung, zKurve, zRauschen, zEqAn,
               zMischart, zTrocken, zTrockenLow, zTrockenHigh, zMakeupSeite, zWeg,
               zEq, zEqEnde = zEq + eqBaender * 6,
-              zPause = zEqEnde, zVerzug, zGleich, zGleichZeit, zTonFenster, zVibrato, zEnde };     // stage 2; new ones only behind the end
+              zPause = zEqEnde, zVerzug, zGleich, zGleichZeit, zTonFenster, zVibrato, zPlosivHz, zEnde };     // stage 2; new ones only behind the end
 enum EqTeil { eTyp, eHz, eDb, eQ, eFlanke, eKanal };
 enum EqTyp { eqAus, eqLowCut, eqHighCut, eqLowShelf, eqHighShelf, eqGlocke, eqNotch, eqBandpass, eqNeigung, eqAllpass };
 enum Quelle { qEigen = 0, qModul = 1, qSidechain1 = 13, qSidechain2 = 14, qMidi = 15, qRaster = 16 };

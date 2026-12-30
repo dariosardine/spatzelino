@@ -44,7 +44,7 @@ endforeach()
 add_executable(PruefstandTests PruefstandTests.cpp ../libs/messkern/Pruefstand.cpp)
 target_include_directories(PruefstandTests PRIVATE ../libs)
 
-add_executable(DynamikKernTests DynamikKernTests.cpp ../libs/messkern/Pruefstand.cpp ../libs/dynamikkern/Werte.cpp ../libs/dynamikkern/Kompressor.cpp ../libs/dynamikkern/Kette.cpp ../libs/dynamikkern/Karte.cpp ../libs/messkern/Rechnen.cpp)
+add_executable(DynamikKernTests DynamikKernTests.cpp ../libs/messkern/Pruefstand.cpp ../libs/dynamikkern/Werte.cpp ../libs/dynamikkern/Kompressor.cpp ../libs/dynamikkern/Stimme.cpp ../libs/dynamikkern/Kette.cpp ../libs/dynamikkern/Karte.cpp ../libs/messkern/Rechnen.cpp)
 target_include_directories(DynamikKernTests PRIVATE ../libs)
 
 juce_add_console_app(DynamikTests PRODUCT_NAME "DynamikTests")

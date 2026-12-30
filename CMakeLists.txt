@@ -43,7 +43,7 @@ foreach(q libs/klangkern/Faltung plugins/stage/PluginProcessor plugins/stage/Plu
     list(APPEND SPATZELINO_STAGE ${CMAKE_CURRENT_SOURCE_DIR}/${q}.cpp)
 endforeach()
 set(SPATZELINO_DYNAMIK)
-foreach(q libs/dynamikkern/Werte libs/dynamikkern/Kompressor libs/dynamikkern/Kette libs/dynamikkern/Karte libs/messkern/Rechnen plugins/dynamik/DynProzessor plugins/dynamik/DynLernen plugins/dynamik/DynLernseite plugins/dynamik/DynBedienfeld plugins/dynamik/DynTeile plugins/dynamik/Vorlagen)
+foreach(q libs/dynamikkern/Werte libs/dynamikkern/Kompressor libs/dynamikkern/Stimme libs/dynamikkern/Kette libs/dynamikkern/Karte libs/messkern/Rechnen plugins/dynamik/DynProzessor plugins/dynamik/DynLernen plugins/dynamik/DynLernseite plugins/dynamik/DynBedienfeld plugins/dynamik/DynTeile plugins/dynamik/Vorlagen)
     list(APPEND SPATZELINO_DYNAMIK ${CMAKE_CURRENT_SOURCE_DIR}/${q}.cpp)
 endforeach()
 if (WIN32)

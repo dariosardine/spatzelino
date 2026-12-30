@@ -252,7 +252,7 @@ void Kompressor::rechne (const double* const* hoert, int n, const Takt& takt, do
             if (hoechster > std::max (-60.0, mitte - 30)) mitte += cMitte * (hoechster - mitte);
             const double d = gleichAnteil * (mitte + 18); for (int j = 0; j < 2; ++j) { L[j] -= d; sp[j] -= d; }
         }
-        const bool halt = hoechster < pause;
+        const bool halt = hoechster < pause || fuehrung.halten;
         if (w.z[zMaterial] > 0) { const double q = std::max (a * a, b * b); pk = std::max (q, pk + cCrest * (q - pk)); rm += cCrest * (q - rm); }
         if (--zaehler <= 0) { zaehler = 16; passeAn(); }
 
@@ -266,7 +266,7 @@ void Kompressor::rechne (const double* const* hoert, int n, const Takt& takt, do
             const double z = hoer > 0 ? rueck (x) : linie (x), zs = zwei ? (hoer > 0 ? rueck (y) : linie (y)) : 0;
             double roh_;
             if (halt) { auto& c = k[j]; roh_ = c.aus + cVibrato * (c.merk - c.aus); c.aus = c.g = c.b[0].g = c.b[1].g = c.b[0].y1 = roh_; if (cGlatt < 1) c.glatt = roh_; }     // back to what was normal before the level fell
-            else { roh_ = bewege (k[j], z, zs); if (pause > -999) k[j].merk += cMerk * (roh_ - k[j].merk); }
+            else { roh_ = bewege (k[j], z, zs); if (pause > -999 || fuehrung.kannHalten) k[j].merk += cMerk * (roh_ - k[j].merk); }
             if (lernt || lernIst > 0)
             {
                 if (j == 0 || nur == 1) lernIst = std::clamp (lernIst + (lernt ? cLern : -cLern), 0.0, 1.0);

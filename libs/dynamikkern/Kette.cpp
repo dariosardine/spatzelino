@@ -87,7 +87,7 @@ void Kette::bereite (double r, Bau b)
     for (auto& v : warte) v.bereite (b.latenz);
     for (auto* p : { &fEin, &fSc[0], &fSc[1], &haupt, &ahead, &wHaupt, &wAhead, &summe, &hoerer, &gemischt }) p->bereite (n);
     for (auto& p : modulAus) p.bereite (n);
-    for (auto& k : modulKern) k.bereite (f, b.voraus * fein, n);
+    for (auto& k : modulKern) k.bereite (f, b.voraus * fein, n); for (auto& k : stimmKern) k.bereite (f, n);
     for (auto* g : { &ein[0], &ein[1], &aus[0], &aus[1], &mix }) g->bereite (r); for (auto& g : wegPegel) g.bereite (f);
     for (auto& g : anteil) g.bereite (f);
     lautModul.bereite (f); lautGesamt.bereite (r); cBlende = 1 / (0.005 * r); still();
@@ -99,7 +99,7 @@ void Kette::still()
     for (auto& v : roh) v.still();
     for (auto& v : voraus) v.still();
     for (auto& v : warte) v.still();
-    for (auto& k : modulKern) k.still(); lautGesamt.neu(); blende = strukturBlende = 1; erstes = true; vergleich = 1;
+    for (auto& k : stimmKern) k.still(); for (auto& k : modulKern) k.still(); lautGesamt.neu(); blende = strukturBlende = 1; erstes = true; vergleich = 1;
     for (auto* g : { &ein[0], &ein[1], &aus[0], &aus[1], &mix }) g->frisch = true; for (auto& g : wegPegel) g.frisch = true;
     for (auto& g : anteil) g.frisch = true;
 }
@@ -109,7 +109,15 @@ void Kette::weg (const KettenWerte& w, int nr, double* const* A, double* const* 
     const int hm = istModul;
     for (int platz : ordnung)
     {
-        const auto& m = w.m[(size_t) platz]; if ((int) m.f[rArt] != artKompressor || wegVon[(size_t) platz] != nr) continue;
+        const auto& m = w.m[(size_t) platz]; if (wegVon[(size_t) platz] != nr) continue;
+        if ((int) m.f[rArt] == artStimme)
+        {
+            auto& s = stimmKern[platz]; auto& an1 = anteil[platz]; an1.setze (m.f[rAn] > 0.5 ? 1 : 0); s.fuehrung.laut = atmerJetzt || sJetzt; double vorher[2][stueck * maxFein]; const bool lauscht = istHoeren >= modulDifferenz && platz == hm; if (lauscht) for (int c = 0; c < 2; ++c) std::copy (H[c], H[c] + n, vorher[c]);
+            double q = an1.ist; for (int i = 0; i < n; ++i) q = an1.schritt(); s.setze (m); if (q > 0) { s.rechne (A, H, n, getrennt, staerke, q, bau.voraus * fein); for (int i = 0; i < n; ++i) grSumme[i] += s.regelung[(size_t) i]; } else s.gr = 0;
+            if (lauscht) for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) hoerer.p[c][i] = istHoeren == modulDifferenz || istHoeren == ausloeser ? H[c][i] - vorher[c][i] : istHoeren == steuersignal ? vorher[c][i] : 0;
+            if (brauchtAus[platz]) { std::copy (A[0], A[0] + n, modulAus[platz].p[0]); std::copy (A[1], A[1] + n, modulAus[platz].p[1]); ausDa[platz] = true; } continue;
+        }
+        if ((int) m.f[rArt] != artKompressor) continue;
         auto& k = modulKern[platz]; auto& an = anteil[platz]; an.setze (m.f[rAn] > 0.5 ? 1 : 0);
         const auto uhr = std::chrono::steady_clock::now();
         const bool schlaeft = an.steht() && an.ist == 0;
@@ -194,13 +202,14 @@ void Kette::rechne (double* l, double* r, int n, const KettenWerte& w, const dou
     staerke = w.g[gStaerke] * 0.01 * (lupe.load (std::memory_order_relaxed) ? 2 : 1); mix.setze (w.g[gMix] * 0.01);
 
     // ---- which modules listen to others
-    std::fill (std::begin (brauchtAus), std::end (brauchtAus), false); std::fill (std::begin (ausDa), std::end (ausDa), false); bool scNoetig = false; bool arbeitet = false; bool wegBenutzt[wege] {};
+    std::fill (std::begin (brauchtAus), std::end (brauchtAus), false); std::fill (std::begin (ausDa), std::end (ausDa), false); bool scNoetig = false; bool arbeitet = false, kann = false, halt = false; bool wegBenutzt[wege] {};
     for (int i = 0; i < module; ++i)
     {
-        const auto& m = w.m[(size_t) i]; if ((int) m.f[rArt] != artKompressor) continue; arbeitet = true;
+        const auto& m = w.m[(size_t) i]; if ((int) m.f[rArt] == artLeer) continue; arbeitet = true; if ((int) m.f[rArt] == artStimme && m.f[rAn] > 0.5) { kann = kann || m.f[sAtmer] > 0.5; halt = halt || (m.f[sAtmer] > 0.5 && atmerJetzt) || (m.f[sAtmer] > 1.5 && sJetzt); }
         const int q = (int) m.z[zQuelle]; if (q >= qModul && q < qModul + module) brauchtAus[q - qModul] = true; scNoetig |= q == qSidechain1 || q == qSidechain2;
         if (wegVon[(size_t) i] > 0 && m.f[rAn] > 0.5) wegBenutzt[wegVon[(size_t) i] - 1] = true;
     }
+    for (auto& k : modulKern) { k.fuehrung.halten = halt; k.fuehrung.kannHalten = kann; }
     const int nf = n * fein; const bool getrennt = bau.voraus > 0; Takt takt = takt0;
     takt.ppqJeSample = takt0.ppqJeSample / fein; takt.ppq -= takt.ppqJeSample * os[0].hochLatenz();
     if (scNoetig && sc) for (int q = 0; q < 2; ++q) for (int c = 0; c < 2; ++c) osSc[q * 2 + c].hoch (sc[q * 2 + c], fSc[q].p[c], n);

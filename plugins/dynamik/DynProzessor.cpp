@@ -39,12 +39,12 @@ const Skala* Regler::skala() const
 }
 double Regler::wert() const
 {
-    if (index >= ersterModul && index < ersterFreier) { const int k = (index - ersterModul) % festeJeModul; return festeSkala (artKompressor, k).wert (n.load (std::memory_order_relaxed)); }
+    if (index >= ersterModul && index < ersterFreier) { const int k = (index - ersterModul) % festeJeModul; return festeSkala (k == rArt ? (int) artKompressor : p.skalenArt ((index - ersterModul) / festeJeModul), k).wert (n.load (std::memory_order_relaxed)); }
     auto* s = skala(); return s ? s->wert (n.load (std::memory_order_relaxed)) : 0;
 }
 float Regler::getDefaultValue() const
 {
-    if (index >= ersterModul && index < ersterFreier) { const int m = (index - ersterModul) / festeJeModul, k = (index - ersterModul) % festeJeModul; if (! festBenutzt (artKompressor, k)) return 0; const auto& s = festeSkala (artKompressor, k); return (float) s.norm (k == rArt ? (m == 0 ? artKompressor : artLeer) : s.start); }
+    if (index >= ersterModul && index < ersterFreier) { const int m = (index - ersterModul) / festeJeModul, k = (index - ersterModul) % festeJeModul, a = k == rArt ? (int) artKompressor : p.skalenArt (m); if (! festBenutzt (a, k)) return 0; const auto& s = festeSkala (a, k); return (float) s.norm (k == rArt ? (m == 0 ? artKompressor : artLeer) : s.start); }
     auto* s = skala(); return s ? (float) s->norm (s->start) : 0;
 }
 juce::String Regler::getName (int l) const
@@ -153,7 +153,7 @@ void Prozessor::uebernimm (int i, float n)
 {
     gelesen[(size_t) i] = n;
     if (i < ersterModul) { if (globalBenutzt (i)) w.g[(size_t) i] = globalSkala (i).wert (n); }
-    else if (i < ersterFreier) { const int m = (i - ersterModul) / festeJeModul, k = (i - ersterModul) % festeJeModul; if (festBenutzt (artKompressor, k)) w.m[(size_t) m].f[(size_t) k] = festeSkala (artKompressor, k).wert (n); }
+    else if (i < ersterFreier) { const int m = (i - ersterModul) / festeJeModul, k = (i - ersterModul) % festeJeModul; const int a = k == rArt ? (int) artKompressor : (int) w.m[(size_t) m].f[rArt] == artStimme ? (int) artStimme : (int) artKompressor; if (festBenutzt (a, k)) w.m[(size_t) m].f[(size_t) k] = festeSkala (a, k).wert (n); }
     else if (i < anzeigeGr) { const int z = freie[(size_t) (i - ersterFreier)].load (std::memory_order_relaxed); if (z >= 0) { const double v = zusatzSkala (z % 256).wert (n); w.m[(size_t) (z / 256)].z[(size_t) (z % 256)] = v; zusatz_[(size_t) (z / 256)][(size_t) (z % 256)].store (v, std::memory_order_relaxed); } }
 }
 void Prozessor::uebernimmAlles()
@@ -243,7 +243,7 @@ template <typename T> void Prozessor::verarbeite (juce::AudioBuffer<T>& b, juce:
         kette.rechne (x[0], x[1], l, w, hatSc ? sp : nullptr, takt);
         double ausH = 0; for (int k = 0; k < kan; ++k) for (int i = 0; i < l; ++i) { const double v = x[k][i]; ausH = std::max (ausH, std::abs (v)); spA[k] = std::max (spA[k], std::abs (v)); c[k][an + i] = (T) v; }
         // picture
-        auto& q = sammel; q.ein = std::max (q.ein, std::max (einH, einH2)); q.aus = std::max (q.aus, ausH); q.gr = std::min (q.gr, (double) kette.grGesamt.load (std::memory_order_relaxed)); for (int m = 0; m < module; ++m) if ((int) w.m[(size_t) m].f[rArt] == artKompressor) q.m[m] = std::min (q.m[m], (double) kette.modulKern[m].anzeige.gr.load (std::memory_order_relaxed));
+        auto& q = sammel; q.ein = std::max (q.ein, std::max (einH, einH2)); q.aus = std::max (q.aus, ausH); q.gr = std::min (q.gr, (double) kette.grGesamt.load (std::memory_order_relaxed)); for (int m = 0; m < module; ++m) if ((int) w.m[(size_t) m].f[rArt] == artKompressor) q.m[m] = std::min (q.m[m], (double) kette.modulKern[m].anzeige.gr.load (std::memory_order_relaxed)); else if ((int) w.m[(size_t) m].f[rArt] == artStimme) q.m[m] = std::min (q.m[m], (double) std::min (kette.stimmKern[m].gr.load (std::memory_order_relaxed), kette.stimmKern[m].plosiv.load (std::memory_order_relaxed)));
         q.n += l;
         if (q.n >= spaltenLaenge)
         {
@@ -299,7 +299,7 @@ void Prozessor::setzeZ (int m, int z, double v)
 void Prozessor::setzeRegler (int i, double v) { auto* r = regler[(size_t) i]; if (auto* s = r->skala()) { const auto n = (float) s->norm (v); if (n != r->getValue()) r->setValueNotifyingHost (n); } }
 ModulWerte Prozessor::modulWerte (int m) const
 {
-    ModulWerte w1; for (int k = 0; k < festeJeModul; ++k) if (festBenutzt (artKompressor, k)) w1.f[(size_t) k] = f (m, k);
+    const int a = skalenArt (m); ModulWerte w1 (a); for (int k = 0; k < festeJeModul; ++k) if (festBenutzt (a, k)) w1.f[(size_t) k] = f (m, k);
     for (int i = 0; i < zEnde; ++i) w1.z[(size_t) i] = z (m, i); return w1;
 }
 void Prozessor::waehleVerhalten (int m, int v)
@@ -314,16 +314,17 @@ void Prozessor::oeffneVerhalten (int m)
     setzeRegler (modulRegler (m, rErkennung), w1.f[rErkennung]); setzeRegler (modulRegler (m, rHoerpunkt), w1.f[rHoerpunkt]); setzeRegler (modulRegler (m, rVerhalten), vEigen);
 }
 std::vector<int> Prozessor::reihe() const { std::vector<int> r; for (auto& o : ordnung) if (art (o.load()) != artLeer) r.push_back (o.load()); return r; }
-int Prozessor::neuesModul()
+int Prozessor::neuesModul (int welche)
 {
     for (int m = 0; m < module; ++m)
         if (art (m) == artLeer)
         {
-            const ModulWerte s (artKompressor); for (int i = 0; i < zEnde; ++i) setzeZ (m, i, s.z[(size_t) i]);
+            const ModulWerte s (welche); for (int i = 0; i < zEnde; ++i) setzeZ (m, i, s.z[(size_t) i]);
             // to the end of the row
             std::vector<int> o; for (auto& x : ordnung) if (x.load() != m) o.push_back (x.load()); size_t hinter = 0; for (size_t i = 0; i < o.size(); ++i) if (art (o[i]) != artLeer) hinter = i + 1; o.insert (o.begin() + (std::ptrdiff_t) hinter, m);
             for (int i = 0; i < module; ++i) ordnung[(size_t) i].store (o[(size_t) i]);
-            for (int k = 0; k < festeJeModul; ++k) if (festBenutzt (artKompressor, k)) setzeRegler (modulRegler (m, k), k == rArt ? (double) artKompressor : festeSkala (artKompressor, k).start);
+            for (int k = rMix; k < festeJeModul; ++k) if (auto* r = regler[(size_t) modulRegler (m, k)]; ! festBenutzt (welche, k) && festBenutzt (artKompressor, k)) { const auto n0 = (float) festeSkala (artKompressor, k).norm (festeSkala (artKompressor, k).start); if (n0 != r->getValue()) r->setValueNotifyingHost (n0); }      // nothing of the module that was here before
+            setzeRegler (modulRegler (m, rArt), welche); for (int k = 0; k < festeJeModul; ++k) if (k != rArt && festBenutzt (welche, k)) setzeRegler (modulRegler (m, k), festeSkala (welche, k).start);
             geaendert(); updateHostDisplay (ChangeDetails().withParameterInfoChanged (true)); return m;
         }
     return -1;
@@ -337,8 +338,8 @@ void Prozessor::loescheModul (int m)
 }
 void Prozessor::verdoppleModul (int m)
 {
-    const auto w1 = modulWerte (m); const int neu = neuesModul(); if (neu < 0) return;
-    setzeRegler (modulRegler (neu, rAn), w1.f[rAn]); for (int k = rMix; k < festeJeModul; ++k) if (festBenutzt (artKompressor, k)) setzeRegler (modulRegler (neu, k), w1.f[(size_t) k]);
+    const auto w1 = modulWerte (m); const int a = skalenArt (m), neu = neuesModul (a); if (neu < 0) return;
+    setzeRegler (modulRegler (neu, rAn), w1.f[rAn]); for (int k = rMix; k < festeJeModul; ++k) if (festBenutzt (a, k)) setzeRegler (modulRegler (neu, k), w1.f[(size_t) k]);
     for (int i = 0; i < zEnde; ++i) setzeZ (neu, i, w1.z[(size_t) i]);
     const auto r = reihe(); verschiebe (neu, (int) (std::find (r.begin(), r.end(), m) - r.begin()) + 1);
 }
@@ -494,7 +495,7 @@ void Prozessor::timerCallback()
     // values that live on a free place follow the automation, everything else follows the window
     if (laeuft.load()) lern->schreiber.sorge ((int) (sekunde.load() * 1000)); else lern->schreiber.sorge (juce::jmax (0, (int) (sekunde.load() * 1000)));
     if (++uhr % 4 != 0) return;
-    { bool regelt = false; for (int m : reihe()) regelt |= f (m, rRatio) > 0; lern->takt (laeuft.load(), isNonRealtime(), regelt || fensterOffen.load() || (int) g (gBetrieb) != bLive); }
+    { bool regelt = false; for (int m : reihe()) regelt |= art (m) == artStimme || f (m, rRatio) > 0; lern->takt (laeuft.load(), isNonRealtime(), regelt || fensterOffen.load() || (int) g (gBetrieb) != bLive); }
     // the latency changes only while the song stands still; otherwise Cubase would drop out in the middle
     if (! laeuft.load() && ! isNonRealtime()) pruefeBau();
     if (makeup >= 0) { const juce::ScopedTryLock sl (getCallbackLock()); if (sl.isLocked() && kette.lautModul.genug()) makeupDb = -kette.lautModul.unterschied(); }

@@ -18,7 +18,7 @@ constexpr const char* quellen = "Eigenes Signal|Modul 1|Modul 2|Modul 3|Modul 4|
 const S leer { "–", S::linear, 0, 1, 0, 2, "", nullptr, "" };
 const S fest[festeJeModul] {
     { "An", S::wahl, 0, 1, 1, 0, "", "Aus|An", "Schaltet das Modul weich ein und aus." },
-    { "Art", S::wahl, 0, 1, 0, 0, "", "Leer|Kompressor", "Was dieses Modul ist." },
+    { "Art", S::wahl, 0, 1, 0, 0, "", "Leer|Kompressor|Gate|Stimme", "Was dieses Modul ist." },
     { "Mix", S::linear, 0, 100, 100, 0, "%", nullptr, "Mischt das Signal vor dem Modul dazu. 50 % ist Parallelkompression in einem Regler." },
     { "Stärke", S::linear, 0, 200, 100, 0, "%", nullptr, "Skaliert die Regelung in dB. 50 % heißt: halb so viel Reduktion, gleiche Bewegung." },
     { "Makeup", S::linear, -40, 40, 0, 1, "dB", nullptr, "Lautstärke hinter dem Modul. „Messen“ setzt den Wert, der gleich laut macht." },
@@ -103,7 +103,15 @@ const S neu[zEnde - zEqEnde] {
     { "Gleich viel Kompression", S::linear, 0, 100, 0, 0, "%", nullptr, "Der Threshold wandert mit der Lautstärke der Spur mit. 100 %: Leise Strophe und lauter Refrain werden gleich stark komprimiert." },
     { "Tempo dafür", S::logarithmisch, 0.5, 10, 3, 1, "s", nullptr, "So schnell folgt der Threshold." },
     { "Fenster folgt dem Ton", S::wahl, 0, 1, 0, 0, "", "Aus|An", "Messfenster und Hold sind genau eine halbe Schwingung des gelernten Tons lang. Der Bass bleibt sauber. Braucht die gelernte Karte." },
-    { "Vibrato schützen", S::linear, 0, 100, 0, 0, "%", nullptr, "Auf gehaltenen Tönen mit Vibrato löst die Lautstärkebewegung keine Regelung aus. Braucht die gelernte Karte." } };
+    { "Vibrato schützen", S::linear, 0, 100, 0, 0, "%", nullptr, "Auf gehaltenen Tönen mit Vibrato löst die Lautstärkebewegung keine Regelung aus. Braucht die gelernte Karte." },
+    { "Plosive bis", S::logNull, 20, 500, 0, 0, "Hz", nullptr, "Nur darunter wird der Stoß abgefangen. Links außen: knapp unter dem tiefsten gelernten Ton, sonst 110 Hz." } };
+const S stimme[festeJeModul] {
+    fest[rAn], fest[rArt], fest[rMix], { "Stärke", S::linear, 0, 200, 100, 0, "%", nullptr, "Skaliert alles, was dieses Modul verändert." }, fest[rMakeup], leer, leer, leer, leer, leer, leer, leer, leer, leer,
+    { "Atmer", S::wahl, 0, 1, 1, 0, "", "Gehen mit|Bleiben|Bleiben, S auch", "Bleiben: Während eines Atmers halten alle Kompressoren still, er wird also nicht lauter als vorher. Die Atmer kommen aus Level." },
+    { "Plosive", S::linear, 0, 100, 0, 0, "%", nullptr, "Fängt den tiefen Stoß bei P und B ab, nur in diesem Moment." },
+    { "Silben angleichen", S::linear, 0, 100, 0, 0, "%", nullptr, "Gleicht laute und leise Silben oder Töne aneinander an, höchstens 6 dB." },
+    { "Ausdruck erhalten", S::linear, 0, 100, 30, 0, "%", nullptr, "So viel Unterschied bleibt stehen. 100 % lässt 6 dB in beide Richtungen frei." },
+    leer, leer, leer, leer, leer, leer };
 const S eq[6] {
     { "Art", S::wahl, 0, 1, 0, 0, "", "Aus|Low-Cut|High-Cut|Low-Shelf|High-Shelf|Glocke|Notch|Bandpass|Neigung|Allpass", "" },
     { "Frequenz", S::logarithmisch, 10, 24000, 1000, 0, "Hz", nullptr, "" },
@@ -180,9 +188,10 @@ std::string Skala::text (double v) const
         if (std::abs (v - 1) < 1e-3) return "∞:1";
         const double r = 1 / (1 - v); return (r < 0 ? "−" : "") + kurz (std::abs (r), std::abs (r) < 10 ? 2 : 1) + ":1";
     }
-    if (form == logNull && v <= 0) return std::string (einheit) == "Hz" ? "aus" : "0 ms";
+    if (form == logNull && v <= 0 && this != &zus[zPlosivHz]) return std::string (einheit) == "Hz" ? "aus" : "0 ms";
     if (this == &zus[zMidiNote]) { if (v < -0.5) return "alle"; static const char* t[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }; const int m = (int) std::lround (v); return t[m % 12] + std::to_string (m / 12 - 2); }
     if (this == &neu[0] && v <= -100.5) return "aus";
+    if (this == &zus[zPlosivHz] && v <= 0) return "auto";
     if (this == &zus[zRauschen] && v < -120.5) return "aus";
     const std::string e = einheit;
     if (e == "Hz") { if (hi == 22000 && v > 21900) return "aus"; return v >= 1000 ? zahl (v / 1000, v < 10000 ? 2 : 1) + " kHz" : zahl (v, v < 100 ? 1 : 0) + " Hz"; }
@@ -197,7 +206,7 @@ bool Skala::lies (const std::string& roh, double& w) const
     const auto hat = [&] (const char* s) { return t.find (s) != std::string::npos; };
     if (form == wahl) { for (int i = 0; i < anzahl(); ++i) { std::string a; for (char c : wahltext (i)) if (c != ' ') a += (char) std::tolower ((unsigned char) c); if (a == t) { w = i; return true; } } }
     if (form == hoerpunkt && t.rfind ("wie", 0) == 0) { w = -1; return true; }
-    if (hat ("aus") || hat ("off")) { w = form == logarithmisch ? hi : form == ratio ? 0 : lo > 0 && form == logNull ? 0 : lo; return true; }
+    if (hat ("aus") || hat ("off") || (this == &zus[zPlosivHz] && hat ("auto"))) { w = form == logarithmisch ? hi : form == ratio ? 0 : lo > 0 && form == logNull ? 0 : lo; return true; }
     if (form == ratio && (hat ("inf") || hat ("\xe2\x88\x9e"))) { w = 1; return true; }
     if (this == &zus[zMidiNote])
     {
@@ -225,16 +234,16 @@ bool Skala::lies (const std::string& roh, double& w) const
     return true;
 }
 
-const Skala& festeSkala (int art, int f) { return (art == artKompressor || f <= rArt) && f >= 0 && f < festeJeModul ? fest[f] : leer; }
+const Skala& festeSkala (int art, int f) { return f < 0 || f >= festeJeModul ? leer : art == artStimme ? stimme[f] : art == artKompressor || f <= rArt ? fest[f] : leer; }
 const Skala& zusatzSkala (int z) { return z < zEq ? zus[z] : z < zEqEnde ? eq[(z - zEq) % 6] : neu[z - zEqEnde]; }
 const Skala& globalSkala (int g) { return global[g]; }
 bool globalBenutzt (int g) { return g == gEin || g == gAus || g == gBypass || g == gVorausschau || g == gStaerke || g == gMix || g == gOversampling || g == gBalance || g == gBetrieb || g == gBudget || g == gWeichheit; }
-bool festBenutzt (int art, int f) { return f <= rArt || (art == artKompressor && f < rPunch); }
+bool festBenutzt (int art, int f) { return f <= rArt || (art == artKompressor && f < rPunch) || (art == artStimme && (f == rStaerke || f == rMakeup || (f >= sAtmer && f <= sBewegung))); }
 double notenSchlaege (int w) { return notenWert[std::clamp (w, 0, (int) std::size (notenWert) - 1)]; }
 
 ModulWerte::ModulWerte (int art)
 {
-    for (int i = 0; i < festeJeModul; ++i) f[(size_t) i] = fest[i].start;
+    for (int i = 0; i < festeJeModul; ++i) f[(size_t) i] = art == artStimme ? stimme[i].start : fest[i].start;
     f[rArt] = art;
     for (int i = 0; i < zEnde; ++i) z[(size_t) i] = zusatzSkala (i).start;
     static const double hz[eqBaender] = { 40, 100, 250, 600, 1500, 3500, 7000, 14000 };

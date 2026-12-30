@@ -69,7 +69,12 @@ void Bedienfeld::baueFelder()
         auto* q = &p; const int m = modul; const auto text = [q, m] (int k, std::atomic<float> Anzeige::* w) { const double soll = q->f (m, k), ist = (q->kette.modulKern[m].anzeige.*w).load(); return ist > 0 && std::abs (ist - soll) > 0.05 * soll + 0.01 ? u ("jetzt ") + u (festeSkala (artKompressor, k).text (ist)) : juce::String(); };
         att.live = [text] { return text (rAttack, &Anzeige::attack); }; rel.live = [text] { return text (rRelease, &Anzeige::release); };
     };
-    if (a != aufgabe && a != lernen && ganz)
+    if (a != aufgabe && a != lernen && ! ganz && p.art (modul) == artStimme)
+    {
+        fest (sSilben, 300, 40, 120, 90); fest (sBewegung, 430, 40, 120, 90); fest (sPlosive, 620, 40, 120, 90); extra (zPlosivHz, 750, 40, 120, 90); fest (sAtmer, 910, 54, 160, 70); fest (rStaerke, 300, 190, 120, 90); fest (rMakeup, 430, 190, 120, 90);
+        titel.push_back ({ "Silben und Töne", Rechteck (306, (float) oben + 16, 240, 18) }); titel.back().first = u ("Silben und Töne"); titel.push_back ({ "Plosive (P und B)", Rechteck (626, (float) oben + 16, 240, 18) }); titel.push_back ({ "Atmer", Rechteck (916, (float) oben + 16, 150, 18) });
+    }
+    else if (a != aufgabe && a != lernen && ganz)
     {
         const auto glob = [&] (int k, int x, int y) -> Feld& { auto& f = feld (benutzt++); f.bindeGlobal (k); f.setBounds (x, oben + y, 100, 80); return f; };
         auto& e = glob (gEin, 270, 20); auto& s = glob (gAus, 380, 20); e.gegenlaeufig = &s; s.gegenlaeufig = &e; e.setTooltip (e.getTooltip() + u ("\nAlt und ziehen: Der Ausgang läuft gegen.")); glob (gStaerke, 490, 20); glob (gMix, 600, 20); glob (gBalance, 710, 20); glob (gVorausschau, 820, 20); glob (gOversampling, 270, 115).setSize (150, 76);
@@ -111,7 +116,7 @@ void Bedienfeld::ordne()
     zurueck.setBounds (606, 15, 34, 32); vor.setBounds (644, 15, 34, 32); ab.setBounds (690, 15, 34, 32); abKopie.setBounds (728, 15, 54, 32); diff.setBounds (806, 15, 92, 32); vergleich.setBounds (904, 15, 98, 32); mehr.setBounds (1018, 15, 82, 32);
     bild.setVisible (a != aufgabe && ! k); bild.setBounds (20, 60, 1080, bildHoehe); songKnopf.setBounds (864, 68, 94, 24); haltKnopf.setBounds (962, 68, 74, 24); songKnopf.setVisible (bild.isVisible()); haltKnopf.setVisible (bild.isVisible()); songKnopf.toFront (false); haltKnopf.toFront (false);
     liste.setVisible (a0 == aufgabe); liste.setBounds (20, 60, 1080, hoeheJetzt() - 60 - 106); lernseite.setVisible (a0 == lernen); lernseite.setBounds (liste.getBounds()); reihe.setBounds (20, a == aufgabe ? hoeheJetzt() - 98 : oben - 68, 1080, 58);
-    const bool m = a != aufgabe && ! ganz, l = a == labor && m; kurve.setVisible (m); if (kurve.eq) kurve.setBounds (270, oben + 44, 818, 192); else kurve.setBounds (270, oben + (l ? 50 : 16), 214, 214);
+    const bool m = a != aufgabe && ! ganz && p.art (modul) != artStimme, l = a == labor && m; kurve.setVisible (m); if (kurve.eq) kurve.setBounds (270, oben + 44, 818, 192); else kurve.setBounds (270, oben + (l ? 50 : 16), 214, 214);
     for (int i = 0; i < 7; ++i) { seiten[i].setVisible (l); seiten[i].setBounds (270 + i * 100, oben + 10, 98, 28); seiten[i].setToggleState (i == laborSeite, juce::dontSendNotification); }
     int y = oben + 176; for (auto* b : { static_cast<juce::TextButton*> (&stSignal), static_cast<juce::TextButton*> (&ausloeser), static_cast<juce::TextButton*> (&modulDiff), static_cast<juce::TextButton*> (&ausserhalb) }) b->setVisible (m);
     stSignal.setBounds (36, y, 108, 28); ausserhalb.setBounds (148, y, 108, 28); y += 34; ausloeser.setBounds (36, y, 108, 28); modulDiff.setBounds (148, y, 108, 28); y += 34; lupe.setBounds (36, y, 108, 28); makeup.setBounds (148, y, 108, 28); y += 34; oeffnen.setBounds (36, y, 220, 28); lupe.setVisible (m); makeup.setVisible (m);
@@ -130,6 +135,12 @@ void Bedienfeld::male (juce::Graphics& g)
         t << "Latenz: " << p.latenzPlay() << " Samples, " << zahl (p.latenzPlay() * 1000 / juce::jmax (1.0, p.rate()), 2) << " ms\nOversampling: " << p.feinText() << "\n\nRechenzeit eines Kerns:\n"; double s = 0; for (int m : p.reihe()) { const double q = p.kette.kosten[m].load(); s += q; t << modulName (p, m) << ": " << zahl (q, 2) << " %\n"; } t << "Zusammen: " << zahl (s, 2) << " %\n\nFenster: alle " << zahl (takt, 0) << u (" ms, Zeichnen ") << zahl (malZeit, 1) << " ms";
         g.drawFittedText (t, 36, oben + 46, 220, 270, Justification::topLeft, 18, 1); return;
     }
+    if (p.art (modul) == artStimme)
+    {
+        g.setColour (C::text); g.setFont (Look::font (16, 1)); g.drawText ("Silben, Plosive, Atmer", 36, oben + 16, 230, 22, Justification::left); g.setFont (Look::font (12.5f)); g.setColour (juce::Colour (0xffc3c7d4)); const auto& k = p.kette.stimmKern[modul];
+        g.drawFittedText (u ("Bewegt nur Silben, Töne und einzelne Stöße. Wort, Zeile und Songteil fährt Level."), 36, oben + 46, 226, 50, Justification::topLeft, 3); g.setColour (C::value); g.drawFittedText (u ("Silbe jetzt: ") + mitZeichen (k.gr.load(), 1) + u (" dB\nPlosiv jetzt: ") + zahl (k.plosiv.load(), 1) + " dB", 36, oben + 104, 226, 40, Justification::topLeft, 2); if (satz.isNotEmpty()) g.drawFittedText (satz, 36, oben + 150, 226, 60, Justification::topLeft, 4);
+        const auto e = p.lern->stand(); const bool atmer = e && e->karte && ! e->karte->atmer.empty(); g.setColour (C::muted); g.drawFittedText (atmer ? juce::String ((int) e->karte->atmer.size()) + u (" Atmer aus Level bekannt.") : u ("Noch keine Atmer bekannt. Dafür muss Level auf dieser Spur gelernt haben und danach Dynamik."), 916, oben + 130, 164, 80, Justification::topLeft, 5); return;
+    }
     g.setFont (Look::font (12.5f)); g.setColour (juce::Colour (0xffc3c7d4)); g.drawFittedText (u (verhaltenSatz ((int) p.f (modul, rVerhalten))), 36, oben + 62, 220, 50, Justification::topLeft, 3, 0.95f); g.setColour (C::value); g.drawFittedText (satz, 36, oben + 116, 220, 50, Justification::topLeft, 3, 0.95f);
     // what the settings really do, calculated by trying them out
     if (! kurve.eq)
@@ -146,7 +157,7 @@ void Bedienfeld::male (juce::Graphics& g)
 }
 void Bedienfeld::rechneProbe (bool sofort)
 {
-    if (modul < 0 || p.f (modul, rRatio) <= 0) return; juce::String woher; const double hz = p.tonFuerBass (woher), tempo = p.tempo.load(); auto w = p.modulWerte (modul); const double gr = juce::jlimit (4.0, 24.0, 12.0);
+    if (modul < 0 || p.art (modul) != artKompressor || p.f (modul, rRatio) <= 0) return; juce::String woher; const double hz = p.tonFuerBass (woher), tempo = p.tempo.load(); auto w = p.modulWerte (modul); const double gr = juce::jlimit (4.0, 24.0, 12.0);
     const auto rechne = [w, hz, tempo, gr, woher] { Probe q; q.da = true; q.hz = hz; q.woher = woher; const auto a = probiere (w, hz, gr, tempo); q.klirr = a.klirr; q.attack = a.attack; q.release = a.release; q.hold = std::ceil (5000 / hz) / 10; if (q.klirr > 1 && w.f[rHold] < q.hold) { auto v = w; v.f[rHold] = q.hold; q.klirrHold = probiere (v, hz, gr, tempo).klirr; } else q.hold = 0; return q; };
     if (sofort) { probe = rechne(); inhalt.repaint(); return; }
     const int nr = ++*probeNr; auto z = probeNr; p.pool->addJob ([rechne, nr, z, s = juce::Component::SafePointer<Bedienfeld> (this)]
@@ -158,23 +169,23 @@ void Bedienfeld::timerCallback()
     const double jetzt = juce::Time::getMillisecondCounterHiRes(); if (letzterTakt > 0) takt += 0.05 * (jetzt - letzterTakt - takt); letzterTakt = jetzt;
     // draws only what has changed: a queue full of repaints keeps Cubase from reacting
     if (bild.isVisible() && (bild.ganzerSong ? uhr % 15 == 0 : uhr % 2 == 0 && bild.neues())) bild.repaint();
-    if (uhr % 3 == 0) { float s = p.kette.grGesamt.load(); for (int m : p.reihe()) s += (float) (m + 2) * p.kette.modulKern[m].anzeige.gr.load() + (float) p.f (m, rAn) + (float) p.f (m, rVerhalten) * 3; if (std::abs (s - reiheStand) > 0.02f) { reiheStand = s; reihe.repaint(); } }
+    if (uhr % 3 == 0) { float s = p.kette.grGesamt.load(); for (int m : p.reihe()) s += (float) (m + 2) * (p.kette.modulKern[m].anzeige.gr.load() + p.kette.stimmKern[m].gr.load()) + (float) p.f (m, rAn) + (float) p.f (m, rVerhalten) * 3; if (std::abs (s - reiheStand) > 0.02f) { reiheStand = s; reihe.repaint(); } }
     if (kurve.isVisible() && uhr % 2 == 0) { const auto& q = p.kette.modulKern[juce::jmax (0, modul)].anzeige; const float s = kurve.eq ? 0 : q.pegel.load() + 7 * q.gr.load(); if (std::abs (s - kurvePunkt) > 0.1f) { kurvePunkt = s; kurve.repaint(); } }
     for (int i = 0; i < benutzt; ++i) felder[i]->pruefe();
     if (uhr % 3 != 0) return;
     if (lernseite.isVisible()) lernseite.takt(); { int m1 = 0; double t1 = 0; if (p.lern->holeSchwelle (m1, t1) && p.art (m1) != artLeer) { p.setzeRegler (modulRegler (m1, rThreshold), t1); p.merkeStand(); } }
     if (modul >= 0 && p.art (modul) == artLeer) { const auto r = p.reihe(); oeffne (r.empty() ? -1 : r.front()); }
-    const int v = modul >= 0 ? (int) p.f (modul, rVerhalten) + 100 * modul : -1; if (v != module0) { module0 = v; baueFelder(); }       // other values are grey now
+    const int v = modul >= 0 ? (p.art (modul) == artStimme ? 90 : (int) p.f (modul, rVerhalten)) + 100 * modul : -1; if (modul >= 0 && p.art (modul) == artStimme && uhr % 6 == 0) { const float q = p.kette.stimmKern[modul].gr.load() + 9 * p.kette.stimmKern[modul].plosiv.load(); if (std::abs (q - stimmeGemalt) > 0.05f) { stimmeGemalt = q; inhalt.repaint (30, 100, 240, hoeheJetzt() - 160); } } if (v != module0) { module0 = v; baueFelder(); }       // other values are grey now
     // which listening aid is on
     const auto hoert = [&] (Knopf& b, int art) { const bool an = p.kette.hoertGerade (art, juce::jmax (0, modul)); if (b.getToggleState() != an) b.setToggleState (an, juce::dontSendNotification); }; hoert (diff, Kette::differenz); hoert (vergleich, Kette::original); hoert (stSignal, Kette::steuersignal); hoert (ausloeser, Kette::ausloeser); hoert (ausserhalb, Kette::ausserhalb); hoert (modulDiff, Kette::modulDifferenz); lupe.setToggleState (p.kette.lupe.load(), juce::dontSendNotification);
     zurueck.setEnabled (p.kannZurueck()); vor.setEnabled (p.kannVor()); ab.setButtonText (p.abPlatz() ? "B" : "A"); abKopie.setButtonText (p.abPlatz() ? u ("B→A") : u ("A→B")); einsingen.setToggleState (p.einsingen.load(), juce::dontSendNotification); polL.setToggleState (p.polLinks.load(), juce::dontSendNotification); polR.setToggleState (p.polRechts.load(), juce::dontSendNotification); songKnopf.setToggleState (bild.ganzerSong, juce::dontSendNotification); haltKnopf.setToggleState (bild.steht, juce::dontSendNotification);
     if (p.makeupModul() == modul && modul >= 0) makeup.setButtonText (p.laeuft.load() ? "Fertig: " + mitZeichen (p.makeupBisher(), 1) : juce::String ("Song abspielen")); else makeup.setButtonText ("Makeup messen");
-    bassHilfe.setVisible (modul >= 0 && p.ansicht.load() - 1 == moduleSeite && probe.da && probe.hold > 0 && p.f (modul, rRatio) > 0); if (bassHilfe.isVisible()) bassHilfe.setButtonText (u ("Hold ") + zahl (probe.hold, 1) + " ms: " + zahl (probe.klirrHold, 1) + " %");
+    bassHilfe.setVisible (modul >= 0 && p.art (modul) == artKompressor && p.ansicht.load() - 1 == moduleSeite && probe.da && probe.hold > 0 && p.f (modul, rRatio) > 0); if (bassHilfe.isVisible()) bassHilfe.setButtonText (u ("Hold ") + zahl (probe.hold, 1) + " ms: " + zahl (probe.klirrHold, 1) + " %");
     {   // any value moved, by hand or by automation
         juce::String s; if (modul >= 0) { const auto w = p.modulWerte (modul); double q = 0; int i = 1; for (double v1 : w.f) q += v1 * i++; for (double v1 : w.z) q += v1 * i++; s << q; } if (s != kurveFuer) { kurveFuer = s; kurve.repaint(); }
     }
     if (uhr % 15 != 0) return;
-    if (modul >= 0) { satz = p.art (modul) != artLeer && p.f (modul, rRatio) > 0 ? bild.zusammenfassung (modul) : juce::String(); if (const auto e = p.lern->stand(); e && e->vorschau && ! e->urteil.satz[modul].empty() && p.f (modul, rRatio) > 0 && gleicheRegelung (e->vorschau->werte, p.kettenWerte())) satz = u ("Im Song: ") + u (e->urteil.satz[modul]); const auto w = p.modulWerte (modul); juce::String s; for (double q : w.f) s << q << "|"; for (double q : w.z) s << q << "|"; s << (int) p.tempo.load() << "|" << p.tiefsterTon.load(); if (s != probeFuer && ! juce::ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown()) { probeFuer = s; rechneProbe(); } }
+    if (modul >= 0) { satz = p.art (modul) == artKompressor && p.f (modul, rRatio) > 0 ? bild.zusammenfassung (modul) : juce::String(); if (const auto e = p.lern->stand(); e && e->vorschau && ! e->urteil.satz[modul].empty() && (p.art (modul) == artStimme || p.f (modul, rRatio) > 0) && gleicheRegelung (e->vorschau->werte, p.kettenWerte())) satz = u ("Im Song: ") + u (e->urteil.satz[modul]); const auto w = p.modulWerte (modul); juce::String s; for (double q : w.f) s << q << "|"; for (double q : w.z) s << q << "|"; s << (int) p.tempo.load() << "|" << p.tiefsterTon.load(); if (s != probeFuer && ! juce::ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown()) { probeFuer = s; rechneProbe(); } }
     if (! juce::ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown() && ! p.laeuft.load()) p.merkeStand();
     bool level = false; juce::String t = satz; t << p.spurname() << p.arbeitspegel (level) << (int) level << (int) p.ungueltig.load() << p.lerntController() << kurveFuer; if (modul < 0) t << p.latenzPlay() << p.feinText() << uhr / 30;
     if (t != gemalt) { gemalt = t; inhalt.repaint(); }

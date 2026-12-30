@@ -23,7 +23,7 @@ Lernseite::Lernseite (Prozessor& pr) : p (pr), betrieb (pr), weich (pr), art (pr
     const auto knopf = [this] (juce::TextButton& b, const char* t, const char* h, std::function<void()> f) { addAndMakeVisible (b); b.setButtonText (u (t)); b.setTooltip (u (h)); b.setWantsKeyboardFocus (false); b.setMouseClickGrabsKeyboardFocus (false); b.onClick = std::move (f); };
     knopf (suche, "Vorschlag machen", "Rechnet aus, wie wenig Kompression reicht, prüft sich selbst und erklärt jeden Schritt. Ändert noch nichts.", [this] { p.lern->frageVorschlag (p.klangartJetzt()); });
     knopf (nehmen, "Übernehmen", "Ersetzt die Module durch die angehakten Stufen. Rückgängig geht oben mit dem Pfeil.", [this] { nimmVorschlag(); }); knopf (verwerfen, "Verwerfen", "", [this] { p.lern->verwirfVorschlag(); });
-    knopf (zielKnopf, "Threshold finden", "Stellt den Threshold des offenen Moduls so, dass es im Schnitt genau so viel wegnimmt.", [this] { if (const int m = offenesModul ? offenesModul() : -1; m >= 0 && p.f (m, rRatio) > 0) p.lern->frageSchwelle (m, ziel); });
+    knopf (zielKnopf, "Threshold finden", "Stellt den Threshold des offenen Moduls so, dass es im Schnitt genau so viel wegnimmt.", [this] { if (const int m = offenesModul ? offenesModul() : -1; m >= 0 && p.art (m) == artKompressor && p.f (m, rRatio) > 0) p.lern->frageSchwelle (m, ziel); });
     knopf (vergessen, "Karte löschen", "Vergisst alles Gelernte. Danach den Song einmal abspielen oder exportieren.", [this] { p.lern->vergiss(); });
 }
 void Lernseite::resized()
@@ -34,7 +34,7 @@ void Lernseite::resized()
 void Lernseite::takt()
 {
     const auto v = p.lern->vorschlag(); if (v != vor) { vor = v; an.assign (v ? v->zeilen.size() : 0, true); rolle = 0; repaint(); }
-    nehmen.setVisible (vor && ! vor->zeilen.empty()); verwerfen.setVisible (vor != nullptr); suche.setEnabled (p.lern->hatKarte() && ! p.lern->sucht()); suche.setButtonText (p.lern->sucht() ? u ("Rechnet ...") : u ("Vorschlag machen")); const int m = offenesModul ? offenesModul() : -1; zielKnopf.setEnabled (p.lern->hatKarte() && ! p.lern->sucht() && m >= 0 && p.f (m, rRatio) > 0); weich.setVisible ((int) p.g (gBetrieb) == bBeste); vergessen.setEnabled (p.lern->hatKarte());
+    nehmen.setVisible (vor && ! vor->zeilen.empty()); verwerfen.setVisible (vor != nullptr); suche.setEnabled (p.lern->hatKarte() && ! p.lern->sucht()); suche.setButtonText (p.lern->sucht() ? u ("Rechnet ...") : u ("Vorschlag machen")); const int m = offenesModul ? offenesModul() : -1; zielKnopf.setEnabled (p.lern->hatKarte() && ! p.lern->sucht() && m >= 0 && p.art (m) == artKompressor && p.f (m, rRatio) > 0); weich.setVisible ((int) p.g (gBetrieb) == bBeste); vergessen.setEnabled (p.lern->hatKarte());
     for (auto* f : { &betrieb, &weich, &art, &fenster, &budget, &zielFeld }) f->pruefe();
     juce::String z; z << p.lern->nummer() << (int) p.lern->arbeitet() << (int) p.karteStimmt.load() << (int) p.laeuft.load() << (int) p.g (gBetrieb) << (p.laeuft.load() ? juce::String (p.lern->schreiber.letzteMs() / 250) : juce::String()) << (int) p.gewollteWarnungen.size() << m; if (z != zuletzt) { zuletzt = z; repaint(); }
 }
@@ -125,7 +125,7 @@ void Lernseite::mouseDown (const juce::MouseEvent& m)
     {
         if (! i->r.contains (m.position)) continue; const auto o = *i;
         if (o.was == 1) { if ((size_t) o.nr < an.size()) an[(size_t) o.nr] = ! an[(size_t) o.nr]; }
-        else if (o.was == 2 || o.was == 3) { const auto e = p.lern->stand(); if (! e || (size_t) o.nr >= e->urteil.warnungen.size()) return; const auto q = e->urteil.warnungen[(size_t) o.nr]; if (o.was == 3) p.gewollteWarnungen.insert (q.nr); else { p.merkeStand(); if (q.wert >= 1000) p.setzeZ (q.modul, q.wert - 1000, q.vorschlag); else p.setzeRegler (modulRegler (q.modul, q.wert), q.vorschlag); p.merkeStand(); } }
+        else if (o.was == 2 || o.was == 3) { const auto e = p.lern->stand(); if (! e || (size_t) o.nr >= e->urteil.warnungen.size()) return; const auto q = e->urteil.warnungen[(size_t) o.nr]; if (o.was == 3) p.gewollteWarnungen.insert (q.nr); else { p.merkeStand(); if (q.nr == 7) { if (const int n = p.neuesModul (artStimme); n >= 0) p.verschiebe (n, 0); } else if (q.modul < 0) return; else if (q.wert >= 1000) p.setzeZ (q.modul, q.wert - 1000, q.vorschlag); else p.setzeRegler (modulRegler (q.modul, q.wert), q.vorschlag); p.merkeStand(); } }
         else if (o.was == 4) p.gewollteWarnungen.clear(); else return; repaint(); return;
     }
 }

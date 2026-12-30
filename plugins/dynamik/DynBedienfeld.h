@@ -114,7 +114,7 @@ private:
     Prozessor& p; juce::Component::SafePointer<juce::Component> dialog; Inhalt inhalt; Bild bild; Kurvenbild kurve; Modulreihe reihe; Liste liste; Lernseite lernseite; juce::OwnedArray<Feld> felder; int benutzt = 0; std::vector<std::pair<juce::String, Rechteck>> titel;
     juce::Component reiterLeiste; juce::TextButton reiter[4], seiten[7], zurueck, vor, ab, abKopie, mehr, oeffnen, makeup, bassHilfe, einsingen, polL, polR, songKnopf, haltKnopf; Knopf diff, vergleich, stSignal, ausloeser, ausserhalb, modulDiff, lupe;
     juce::TooltipWindow tipps { &inhalt, 600 };
-    int modul = 0, laborSeite = 0, uhr = 0, module0 = -1; juce::String satz, gemalt; float kurvePunkt = 0, reiheStand = -1; juce::String kurveFuer; bool kompaktGemalt = false;
+    int modul = 0, laborSeite = 0, uhr = 0, module0 = -1; juce::String satz, gemalt; float stimmeGemalt = 0, kurvePunkt = 0, reiheStand = -1; juce::String kurveFuer; bool kompaktGemalt = false;
     struct Probe { bool da = false; double klirr = 0, attack = 0, release = 0, hz = 41.2, klirrHold = 0, hold = 0; juce::String woher; } probe; juce::String probeFuer; std::shared_ptr<std::atomic<int>> probeNr = std::make_shared<std::atomic<int>> (0);
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Bedienfeld)
 };
