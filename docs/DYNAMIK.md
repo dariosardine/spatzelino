@@ -1,6 +1,6 @@
 # Spatzelino Dynamik
 
-Stand 30.12.2026: **Etappe 1, der Kompressor.** Plan und Reihenfolge stehen im Planungsdokument, feste Regler-Nummern in `DYNAMIK-REGLER.md`, Rechte in `DYNAMIK-RECHTE.md`.
+Stand 30.12.2026: **Etappe 1, der Kompressor, und Etappe 2, das Lernen.** Plan und Reihenfolge stehen im Planungsdokument, feste Regler-Nummern in `DYNAMIK-REGLER.md`, Rechte in `DYNAMIK-RECHTE.md`.
 
 ## Aufbau
 
@@ -9,8 +9,9 @@ Stand 30.12.2026: **Etappe 1, der Kompressor.** Plan und Reihenfolge stehen im P
 | `libs/dynamikkern/Werte` | alle Regler, Skalen, Texte, Verhalten |
 | `libs/dynamikkern/Bausteine.h` | Filter, Kennlinie, Bewegung, Vorausschau, Lautheit |
 | `libs/dynamikkern/Kompressor` | ein Kompressor, rechnet nur Verstärkungen aus |
+| `libs/dynamikkern/Karte` | Mitschreiben, Analyse, Vorausberechnung, Warnungen, Vorschlag |
 | `libs/dynamikkern/Kette` | zwölf Plätze, Reihe und fünf Parallelwege, Oversampling, Hörhilfen |
-| `plugins/dynamik` | Plugin, Fenster, Presets |
+| `plugins/dynamik` | Plugin, Fenster, Presets, `DynLernen` (Ablauf), `DynLernseite` (Ansicht) |
 | `werkzeuge/DynLabor.cpp` | Presets an Aufnahmen messen, gibt nur Zahlen aus |
 
 ## Regeln für später
@@ -29,12 +30,24 @@ Stand 30.12.2026: **Etappe 1, der Kompressor.** Plan und Reihenfolge stehen im P
 - **Oversampling „Automatisch“** schaltet 2-fach (Export 8-fach) ein, sobald ein Kompressor schneller als 0,5 ms greift oder schneller als 10 ms loslässt. Die Latenz ändert sich nur bei gestopptem Song.
 - **Hörhilfen, Lupe und Vergleich** sind nie im Export und werden nie gespeichert.
 
+## Etappe 2: wie das Lernen funktioniert
+
+- **Jedes Abspielen und jeder Export schreibt mit:** Spitze, RMS und Mittelwert je Millisekunde und Kanal, 24 Bereiche alle 10 ms, Tonhöhe alle 20 ms. Neues gilt erst nach dem Stopp.
+- **Die Vorausberechnung ist derselbe Kompressor-Code.** Acht nachgebildete Werte stehen für eine Millisekunde. Dadurch gilt jedes Verhalten von selbst auch in der Vorschau.
+- **Unverändertes bleibt unverändert:** Weicht ein neuer Durchlauf höchstens 0,15 dB ab, bleibt der alte Wert. Sonst wären zwei Exporte nicht gleich. Im Speicher liegt genau das, was auch ins Projekt kommt (0,1 dB).
+- **Die Karte steht hinter dem XML im Projektstand** (letzte 8 Byte: Länge und Kennung). Presets anderer Spuren überschreiben sie nicht.
+- **Gelernt** nutzt eine Vorausschau in Länge der Attack (höchstens 50 ms) ohne Latenz. **Beste Kurve**: tiefster Wert der Umgebung, dann zwei gleitende Mittel. Vorbilder mit Charakter bleiben wie eingestellt. **Gemischt**: Kurve aus der Karte plus Unterschied des Pegels.
+- **Passt der Klang nicht mehr** (1,5 dB, bei Gemischt 6 dB, nach etwa 90 ms), übernimmt Live in 50 ms. Das Gleiche gilt, sobald ein Regler bewegt oder automatisiert wird, bis die neue Kurve fertig ist.
+- **Level liest die echte Regelung** aus einer Datei je Instanz (`.regel`). Sitzen zwei Dynamik auf einer Spur, zeigt Level nur die neuere.
+
+Abweichungen vom Plan: 24 Bereiche alle 10 statt 5 ms. Gehörte Pegel hinter Filtern werden nicht mitgeschrieben, bei gefiltertem Steuersignal ist die Vorschau deshalb immer „ungefähr“. Warnung 4 (Limiter) und 9 (Lispeln) brauchen Module späterer Etappen. Der Versatz wird auf 1 ms genau ausgeglichen; in Cubase war er im Test immer null.
+
 ## Noch nicht enthalten
 
 - Verhalten „Aufwärts“ und „Maximal“ und damit die Wirkung von „Größte Anhebung“: Etappe 5
-- Ansicht „Einfach“: Etappe 3. Punch-Regler: Etappe 4. Gelernte andere Spur als Auslöser: Etappe 2
+- Ansicht „Einfach“: Etappe 3. Punch-Regler: Etappe 4. Gelernte andere Spur als Auslöser: mit dem Ausweichen in Etappe 4
 - Export-Oversampling geht bis 32-fach. 256-fach aus dem Plan bringt bei reiner Lautstärkeregelung nichts Messbares und kommt, falls nötig, mit der Färbung
-- Blindtest gegen gekaufte Kompressoren: offen, das kann nur ein Mensch hören
+- Blindtest gegen einen gekauften Kompressor: Dateien liegen vor, Ergebnis offen
 
 ## Gemessen (30.12.2026)
 
@@ -56,6 +69,22 @@ Alle Zahlen kommen aus `DynamikKernTests` und `DynamikTests`, zusammen 98 Prüfu
 
 **In Cubase Pro 15:** Einsetzen, Preset, Regler ziehen und tippen, Speichern und Laden, Sidechain von der Kick, Fenster öffnen und schließen. 43 Spuren mit je zwei Kompressoren, 44,1 kHz, Puffer 1024: ASIO-Guard bei etwa 13 % der Anzeige, keine Aussetzer in rund 12 Sekunden.
 
-**In Cubase nicht geprüft:** Automation, Export, MIDI-Auslöser, Controller zuweisen, Fenster bei 125 bis 200 %. Automation, Export und MIDI sind nur in den eigenen Tests gelaufen.
+**In Cubase nicht geprüft:** Automation, MIDI-Auslöser, Controller zuweisen, Fenster bei 125 bis 200 %. Automation und MIDI sind nur in den eigenen Tests gelaufen.
 
 **Presets an echten Spuren** (nur Zahlen): 31 Presets, davon 28 an Ausschnitten gemessen, meist 1 bis 4 dB im Schnitt. Schwellen für Overheads, Drum-Bus und E-Bass danach geändert. Gehört hat sie noch niemand.
+
+**Export in Cubase:** neutral bitgenau, solange Ton da ist. In digitaler Stille steht ±1e-10 (−200 dB) am Ausgang, das kommt nicht aus diesem Code. Mit Kompression gleich der eigenen Rechnung bis auf diesen Wert.
+
+## Etappe 2 gemessen (30.12.2026)
+
+20 Ausschnitte echter Spuren, Threshold beim leisesten Zehntel, 3:1, 5 ms, 120 ms. Abweichung der vorausberechneten von der echten Regelung, 95 % der Zeit liegen darunter:
+
+| Verhalten | Mitte der 20 Spuren | schlechteste Spur |
+|---|---|---|
+| Sauber | 0,04 dB | 0,09 dB |
+| Geschmeidig, Röhren-Opto | 0,03 dB | 0,29 dB |
+| Röhre, Opto, Bus, Vielseitig, Klassisch | 0,08 bis 0,12 dB | 0,48 dB |
+| Stimme, Mastering | 0,15 bis 0,18 dB | 0,62 dB |
+| Druckvoll, Pumpen (messen Spitzen) | 0,3 bis 0,5 dB | 1,4 dB, deshalb „ungefähr“ |
+
+Die Vorgabe von 0,1 dB ist damit bei „Sauber“ erfüllt, bei den anderen nicht überall. Rechnen: rund 0,1 s für 20 s Song. Mitschreiben: rund 0,5 % eines Kerns je Spur. Vorschläge an 20 Spuren: 9-mal „nichts zu tun“. Gehört hat sie noch niemand.

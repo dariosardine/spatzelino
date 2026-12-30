@@ -363,7 +363,7 @@ Vorschlag schlageVor (const Karte& k, const Analyse& a, const Klangart& art, Ums
     if (art.kleber > 0)
     {
         auto m = neu (art.dicht, a.leise, 2, 6, std::round (std::clamp (a.anstieg + 20, art.attackMin, art.attackMax)), rel); if (a.bassAnteil > 0.6) m.f[rLow] = 100;
-        v.zeilen.push_back ({ "Verbinden", "Ein " + std::string (art.name) + " braucht kein Glätten, sondern eine gemeinsame Bewegung: 2:1, im Schnitt etwa " + z (art.kleber) + " dB.", m }); auto w = baue(); v.zeilen[0].werte.f[rThreshold] = schwelleFuer (k, a, w, 0, art.kleber, u.tempo, ab); v.kopf = "Eine sanfte Stufe genügt.";
+        v.zeilen.push_back ({ "Verbinden", "Hier geht es nicht ums Glätten, sondern um eine gemeinsame Bewegung: 2:1, im Schnitt etwa " + z (art.kleber) + " dB.", m }); auto w = baue(); v.zeilen[0].werte.f[rThreshold] = schwelleFuer (k, a, w, 0, art.kleber, u.tempo, ab); v.kopf = "Eine sanfte Stufe genügt.";
     }
     else if (noetig <= 0.5) { v.nichts = true; v.kopf = std::string ("Hier ist nichts zu tun. ") + (schlag ? "Die Schläge schwanken " : "Die Spur schwankt ") + z (schwankt) + " dB, erlaubt sind " + z (u.fenster) + " dB."; return v; }
     else
@@ -383,8 +383,8 @@ Vorschlag schlageVor (const Karte& k, const Analyse& a, const Klangart& art, Ums
         for (auto& x : r.warnungen) { if (x.nr == 14 || x.nr == 12 || x.nr == 10) continue; if (x.modul >= 0 && x.modul < (int) v.zeilen.size() && x.wert >= 0) { auto& m = v.zeilen[(size_t) x.modul].werte; auto& ziel = x.wert >= 1000 ? m.z[(size_t) (x.wert - 1000)] : m.f[(size_t) x.wert]; if (std::abs (ziel - x.vorschlag) > 1e-6) { ziel = x.vorschlag; anders = true; } } if (bleibt.empty()) bleibt = x.text; }
         if (! anders) { if (! bleibt.empty() && lauf < 5) { for (auto& x : v.zeilen) x.werte.f[rStaerke] = std::round (x.werte.f[rStaerke] * 0.5); anders = true; if (v.zeilen[0].werte.f[rStaerke] < 30) { v.kopf += " Eine Warnung bleibt: " + bleibt; break; } } else break; } if (anders) ++angepasst;
     }
-    // loudness: each stage gives back what it takes
-    { auto w = baue(); Vorschau s; for (size_t i = 0; i < v.zeilen.size(); ++i) { KettenWerte e; for (size_t j = 0; j <= i; ++j) e.m[j] = w.m[j]; if (! rechneVoraus (k, a, e, u.tempo, { false, 0, ab, 0, 1 << 30 }, s)) return v; const double d = messe (k, a, nullptr, nullptr).laut - messe (k, a, &s.aus, &s.ausSp).laut; w.m[i].f[rMakeup] = v.zeilen[i].werte.f[rMakeup] = std::round (d * 10) / 10; } }
+    // loudness: the last stage gives back what all of them take. Earlier makeup would drive the next stage harder than checked.
+    { const auto w = baue(); Vorschau q; Auftrag au; au.abbruch = ab; if (! rechneVoraus (k, a, w, u.tempo, au, q)) return v; v.zeilen.back().werte.f[rMakeup] = std::round ((messe (k, a, nullptr, nullptr).laut - messe (k, a, &q.aus, &q.ausSp).laut) * 10) / 10; }
     if (fuerRatio > 0) { auto& m = v.zeilen.back(); m.grund = "Aus " + z (fuerRatio) + " dB Unterschied sollen " + z (u.fenster) + " dB werden. " + (a.anstieg >= 1 && m.werte.f[rAttack] > a.anstieg ? "Das Attack lässt den Anschlag durch (er dauert " + z (a.anstieg, 0) + " ms)." : "Das Attack ist kurz genug für diese Spur."); if (a.abstand > 0) m.grund += " Der nächste Ton kommt meist nach " + z (a.abstand * 1000, 0) + " ms."; }
     if (angepasst > 0) v.kopf += " Beim Nachrechnen " + std::to_string (angepasst) + "-mal nachgebessert."; return v;
 }
