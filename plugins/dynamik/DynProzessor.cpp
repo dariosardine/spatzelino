@@ -154,7 +154,7 @@ void Prozessor::uebernimm (int i, float n)
 {
     gelesen[(size_t) i] = n;
     if (i < ersterModul) { if (globalBenutzt (i)) w.g[(size_t) i] = globalSkala (i).wert (n); }
-    else if (i < ersterFreier) { const int m = (i - ersterModul) / festeJeModul, k = (i - ersterModul) % festeJeModul; const int a = k == rArt ? (int) artKompressor : skalenFuer ((int) w.m[(size_t) m].f[rArt]); if (festBenutzt (a, k)) w.m[(size_t) m].f[(size_t) k] = festeSkala (a, k).wert (n); }
+    else if (i < ersterFreier) { const int m = (i - ersterModul) / festeJeModul, k = (i - ersterModul) % festeJeModul; const int a = k == rArt ? (int) artKompressor : skalenFuer ((int) w.m[(size_t) m].f[rArt]); w.m[(size_t) m].f[(size_t) k] = festBenutzt (a, k) ? festeSkala (a, k).wert (n) : festeSkala (a, k).start; if (k == rArt) for (int j = rArt + 1; j < festeJeModul; ++j) gelesen[(size_t) modulRegler (m, j)] = -1; }      // another kind reads the same places with other scales
     else if (i < anzeigeGr) { const int z = freie[(size_t) (i - ersterFreier)].load (std::memory_order_relaxed); if (z >= 0) { const double v = zusatzSkala (z % 256).wert (n); w.m[(size_t) (z / 256)].z[(size_t) (z % 256)] = v; zusatz_[(size_t) (z / 256)][(size_t) (z % 256)].store (v, std::memory_order_relaxed); } }
 }
 void Prozessor::uebernimmAlles()

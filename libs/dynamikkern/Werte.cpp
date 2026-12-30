@@ -203,10 +203,10 @@ std::string Skala::text (double v) const
         if (std::abs (v - 1) < 1e-3) return "∞:1";
         const double r = 1 / (1 - v); return (r < 0 ? "−" : "") + kurz (std::abs (r), std::abs (r) < 10 ? 2 : 1) + ":1";
     }
-    if (form == logNull && v <= 0 && this != &zus[zPlosivHz]) return std::string (einheit) == "Hz" ? "aus" : "0 ms";
+    if (form == logNull && v <= 0 && this != &neu[zPlosivHz - zEqEnde]) return std::string (einheit) == "Hz" ? "aus" : "0 ms";
     if (this == &zus[zMidiNote]) { if (v < -0.5) return "alle"; static const char* t[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }; const int m = (int) std::lround (v); return t[m % 12] + std::to_string (m / 12 - 2); }
     if (this == &neu[0] && v <= -100.5) return "aus";
-    if (this == &zus[zPlosivHz] && v <= 0) return "auto";
+    if (this == &neu[zPlosivHz - zEqEnde] && v <= 0) return "auto";
     if (this == &zus[zRauschen] && v < -120.5) return "aus";
     if (this == &farbe[fRauschen] && v < -120.5) return "aus";
     const std::string e = einheit;
@@ -222,7 +222,7 @@ bool Skala::lies (const std::string& roh, double& w) const
     const auto hat = [&] (const char* s) { return t.find (s) != std::string::npos; };
     if (form == wahl) { for (int i = 0; i < anzahl(); ++i) { std::string a; for (char c : wahltext (i)) if (c != ' ') a += (char) std::tolower ((unsigned char) c); if (a == t) { w = i; return true; } } }
     if (form == hoerpunkt && t.rfind ("wie", 0) == 0) { w = -1; return true; }
-    if (hat ("aus") || hat ("off") || (this == &zus[zPlosivHz] && hat ("auto"))) { w = form == logarithmisch ? hi : form == ratio ? 0 : lo > 0 && form == logNull ? 0 : lo; return true; }
+    if (hat ("aus") || hat ("off") || (this == &neu[zPlosivHz - zEqEnde] && hat ("auto"))) { w = form == logarithmisch ? hi : form == ratio ? 0 : lo > 0 && form == logNull ? 0 : lo; return true; }
     if (form == ratio && (hat ("inf") || hat ("\xe2\x88\x9e"))) { w = 1; return true; }
     if (this == &zus[zMidiNote])
     {
@@ -254,7 +254,7 @@ const Skala& festeSkala (int art, int f) { return f < 0 || f >= festeJeModul ? l
 const Skala& zusatzSkala (int z) { return z < zEq ? zus[z] : z < zEqEnde ? eq[(z - zEq) % 6] : neu[z - zEqEnde]; }
 const Skala& globalSkala (int g) { return global[g]; }
 bool globalBenutzt (int g) { return g == gEin || g == gAus || g == gBypass || g == gVorausschau || g == gStaerke || g == gMix || g == gOversampling || g == gBalance || g == gBetrieb || g == gBudget || g == gWeichheit; }
-bool festBenutzt (int art, int f) { return f <= rArt || (art == artKompressor && f < rPunch) || (art == artStimme && (f == rStaerke || f == rMakeup || (f >= sAtmer && f <= sBewegung))) || (art == artFaerbung && farbe[std::clamp (f, 0, festeJeModul - 1)].name[0] != 0); }
+bool festBenutzt (int art, int f) { return f <= rArt || (art == artKompressor && f < rPunch) || (art == artStimme && (f == rStaerke || f == rMakeup || (f >= sAtmer && f <= sBewegung))) || (art == artFaerbung && f != rStaerke && f != rLow && f != rHigh && f != fToleranz && f <= fSauber); }
 double notenSchlaege (int w) { return notenWert[std::clamp (w, 0, (int) std::size (notenWert) - 1)]; }
 
 ModulWerte::ModulWerte (int art)

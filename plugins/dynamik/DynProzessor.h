@@ -137,6 +137,7 @@ public:
     std::atomic<double> eigenesFenster { 0 };                                // dB, 0 = from Level or the kind of instrument
     int klangartJetzt() const; double fensterJetzt (bool& ausLevel) const; std::set<int> gewollteWarnungen;     // message thread
     Dyn::KettenWerte kettenWerte() const; Lernwerk::Quelle lernQuelle() const;
+    const Dyn::KettenWerte& rechenWerte() const { return w; }              // what the audio thread uses, only for tests
     std::atomic<bool> karteStimmt { true };                                  // false: what arrives does not fit to the map, the live detection has taken over
     void passeSchwelleAn (int modul);                                        // the first turn of the ratio puts the threshold to the working level
 

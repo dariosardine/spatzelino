@@ -125,7 +125,7 @@ void Lernseite::mouseDown (const juce::MouseEvent& m)
     {
         if (! i->r.contains (m.position)) continue; const auto o = *i;
         if (o.was == 1) { if ((size_t) o.nr < an.size()) an[(size_t) o.nr] = ! an[(size_t) o.nr]; }
-        else if (o.was == 2 || o.was == 3) { const auto e = p.lern->stand(); if (! e || (size_t) o.nr >= e->urteil.warnungen.size()) return; const auto q = e->urteil.warnungen[(size_t) o.nr]; if (o.was == 3) p.gewollteWarnungen.insert (q.nr); else { p.merkeStand(); if (q.nr == 7) { if (const int n = p.neuesModul (artStimme); n >= 0) p.verschiebe (n, 0); } else if (q.modul < 0) return; else if (q.wert >= 1000) p.setzeZ (q.modul, q.wert - 1000, q.vorschlag); else p.setzeRegler (modulRegler (q.modul, q.wert), q.vorschlag); p.merkeStand(); } }
+        else if (o.was == 2 || o.was == 3) { const auto e = p.lern->stand(); if (! e || (size_t) o.nr >= e->urteil.warnungen.size()) return; const auto q = e->urteil.warnungen[(size_t) o.nr]; if (o.was == 3) p.gewollteWarnungen.insert (q.nr); else { p.merkeStand(); if (q.nr == 7) { int da = -1; for (int m : p.reihe()) if (p.art (m) == artStimme) da = m; if (da >= 0) { p.setzeRegler (modulRegler (da, sAtmer), 1); p.setzeRegler (modulRegler (da, rAn), 1); } else if (const int n = p.neuesModul (artStimme); n >= 0) p.verschiebe (n, 0); } else if (q.modul < 0) return; else if (q.wert >= 1000) p.setzeZ (q.modul, q.wert - 1000, q.vorschlag); else p.setzeRegler (modulRegler (q.modul, q.wert), q.vorschlag); p.merkeStand(); } }
         else if (o.was == 4) p.gewollteWarnungen.clear(); else return; repaint(); return;
     }
 }
