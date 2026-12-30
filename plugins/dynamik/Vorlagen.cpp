@@ -4,10 +4,14 @@ namespace Dynamik::Vorlagen
 {
 namespace
 {
-struct Stufe { int verhalten; double schwelle, ratio, knee, attack, release, mix = 100; std::vector<std::pair<int, double>> mehr {}; };    // mehr: >= 0 extra value, < 0 fixed value -(n+1)
+struct Stufe { int verhalten; double schwelle, ratio, knee, attack, release, mix = 100; std::vector<std::pair<int, double>> mehr {}; int art = artKompressor; };    // mehr: >= 0 extra value, < 0 fixed value -(n+1)
 struct Fertig { const char *name, *gruppe, *worte, *satz; bool spitze; std::vector<Stufe> stufen; };
 constexpr int F (int fest) { return -(fest + 1); }
 // First guesses from common practice, not yet judged on many tracks. "spitze": the threshold counts from the peaks of the hits.
+Stufe opto (double ratio) { return { vEigen, -4, ratio, 1, 20, 300, 100, { { F (rErkennung), 2 }, { F (rHoerpunkt), 100 }, { zFenster, 1 }, { zKneeForm, 1 }, { zTempoGr, 100 }, { zGedaechtnis, 56 }, { zStufen, 1 }, { zNeigung, 0.2 } } }; }
+Stufe fet (double ratio, double schwelle, double attack, double release) { return { vEigen, schwelle, ratio, 3, attack, release, 100, { { F (rErkennung), 1 }, { F (rHoerpunkt), 100 }, { zGedaechtnis, 30 }, { zStufen, 1 } } }; }
+Stufe roehre (double drive) { return { 0, 0, 1, 0, 0, 0, 100, { { F (fDrive), drive }, { zFarbe, 0 } }, artFaerbung }; }
+Stufe rauh (double drive, double folgt) { return { 0, 0, 1, 0, 0, 0, 100, { { F (fDrive), drive }, { F (fRegelung), folgt }, { zFarbe, 1 } }, artFaerbung }; }
 const std::vector<Fertig>& liste()
 {
     static const std::vector<Fertig> l {
@@ -41,6 +45,12 @@ const std::vector<Fertig>& liste()
         { "Summe, Mitte und Seite", "Busse", "master ms breit", "Die Mitte wird ruhiger, die Seiten bleiben offen.", false, { { vMastering, -1, 1.6, 12, 30, 200, 100, { { F (rWirk), 1 }, { F (rLow), 80 } } } } },
         { "Pumpen im Viertel", "Effekt", "sidechain edm ducking", "Duckt auf jede Viertel, ganz ohne Kick. Raster in der Ansicht „Labor“.", false, { { vPumpen, -999, 4, 0, 1, 250, 100, { { zQuelle, qRaster }, { zRaster, 10 }, { zImpuls, 30 }, { F (rReichweite), 8 } } } } },
         { "Weicht dem Sidechain", "Effekt", "ducking kick bass", "Wird leiser, wenn am Sidechain-Eingang etwas spielt. Den Eingang in Cubase einschalten.", false, { { vSauber, -12, 3, 6, 3, 120, 100, { { zQuelle, qSidechain1 }, { F (rReichweite), 6 } } } } },
+        // Fitted to free recordings of a real LA-2A (SignalTrain LA2A 1.1, Colburn and Hawley, CC BY 4.0), see docs/DYNAMIK.md
+        { "Opto Röhre, Compress", "Vorbilder", "la2a la-2a opto gesang bass leveling", "Bewegt sich wie ein gemessener LA-2A in Stellung Compress. „Threshold“ ist sein Regler Peak Reduction.", false, { opto (3.33), roehre (1) } },
+        { "Opto Röhre, Limit", "Vorbilder", "la2a la-2a opto limit", "Bewegt sich wie ein gemessener LA-2A in Stellung Limit.", false, { opto (4.76), roehre (1) } },
+        { "FET Schwarz, 4:1", "Vorbilder", "1176 fet gesang drums bass", "Zeiten und Ratio aus dem Handbuch des 1176, nicht an einem Gerät gemessen. Attack 0,02 bis 0,8 ms, Release 50 bis 1100 ms.", false, { fet (4, 2, 0.4, 250), rauh (3, 0) } },
+        { "FET Schwarz, 20:1", "Vorbilder", "1176 fet limit", "Die harte Stellung. Zeiten aus dem Handbuch, nicht an einem Gerät gemessen.", false, { fet (20, 5, 0.2, 200), rauh (3, 25) } },
+        { "FET Schwarz, alle Tasten", "Vorbilder", "1176 all buttons raum drums parallel", "Übertrieben und rau, gut leise dazugemischt. Nach Beschreibungen gebaut, nicht an einem Gerät gemessen.", false, { fet (14, 0, 0.8, 60), rauh (8, 60) } },
         { "Nur Extreme", "Effekt", "leiser umgekehrt negativ", "Negative Ratio: Lautes wird leiser als Leises.", false, { { vKlassisch, -6, -3, 4, 5, 120 } } } };
     return l;
 }
@@ -61,14 +71,15 @@ void lade (Prozessor& p, const Eintrag& e)
     {
         const auto q = juce::parseXML (e.datei); Prozessor::Stand s; if (q == nullptr || ! Prozessor::ausText (q->getAllSubText(), s)) return;
         const double weiter = pegel - q->getDoubleAttribute ("arbeitspegel", pegel); const auto& sk = festeSkala (artKompressor, rThreshold);
-        for (int m = 0; m < module; ++m) { auto& n = s.n[(size_t) modulRegler (m, rThreshold)]; if (sk.wert (n) < 0) n = (float) sk.norm (juce::jlimit (-80.0, 0.0, sk.wert (n) + weiter)); }
+        for (int m = 0; m < module; ++m) { if ((int) festeSkala (artKompressor, rArt).wert (s.n[(size_t) modulRegler (m, rArt)]) != artKompressor) continue; auto& n = s.n[(size_t) modulRegler (m, rThreshold)]; if (sk.wert (n) < 0) n = (float) sk.norm (juce::jlimit (-80.0, 0.0, sk.wert (n) + weiter)); }
         p.lade (s, false); p.merkeStand(); return;
     }
     if (! juce::isPositiveAndBelow (e.nr, (int) liste().size())) return;
     const auto& f = liste()[(size_t) e.nr]; auto s = Prozessor::start(); int m = 0;
     for (auto& t : f.stufen)
     {
-        const auto setze = [&] (int k, double v) { s.n[(size_t) modulRegler (m, k)] = (float) festeSkala (artKompressor, k).norm (v); };
+        const auto setze = [&] (int k, double v) { s.n[(size_t) modulRegler (m, k)] = (float) festeSkala (t.art, k).norm (v); };
+        if (t.art != artKompressor) { const ModulWerte w (t.art); for (int k = 0; k < festeJeModul; ++k) if (festBenutzt (t.art, k)) setze (k, w.f[(size_t) k]); setze (rArt, t.art); setze (rMix, t.mix); for (auto& [w1, v] : t.mehr) if (w1 >= 0) s.z[(size_t) m][(size_t) w1] = v; else setze (-w1 - 1, v); ++m; continue; }
         const double bezug = level ? pegel : f.spitze ? -10 : -18;
         setze (rArt, artKompressor); setze (rVerhalten, t.verhalten); setze (rThreshold, t.schwelle < -900 ? -12 : juce::jlimit (-80.0, 0.0, bezug + t.schwelle)); setze (rRatio, 1 - 1 / t.ratio); setze (rKnee, t.knee); setze (rAttack, t.attack); setze (rRelease, t.release); setze (rMix, t.mix);
         for (auto& [w, v] : t.mehr) if (w >= 0) s.z[(size_t) m][(size_t) w] = v; else setze (-w - 1, v);

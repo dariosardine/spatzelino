@@ -91,3 +91,26 @@ Alle Zahlen kommen aus `DynamikKernTests` und `DynamikTests`, zusammen 98 Prüfu
 | Druckvoll, Pumpen (messen Spitzen) | 0,3 bis 0,5 dB | 1,4 dB, deshalb „ungefähr“ |
 
 Die Vorgabe von 0,1 dB ist damit bei „Sauber“ erfüllt, bei den anderen nicht überall. Rechnen: rund 0,1 s für 20 s Song. Mitschreiben: rund 0,5 % eines Kerns je Spur. Vorschläge an 20 Spuren: 9-mal „nichts zu tun“. Gehört hat sie noch niemand.
+
+## Etappe 3, erster Teil (30.12.2026)
+
+**Neu:** Modul „Silben, Plosive, Atmer“, Modul „Färbung“, Presets „Opto Röhre“ und „FET Schwarz“. **Es fehlen:** De-Esser und alles, was daran hängt (Patentfrage, siehe `DYNAMIK-RECHTE.md`), Stimmen koppeln, Spielgeräusche, Regelung von Hand ändern, Schlösser für Presets, Ansicht „Einfach“, Regelung im Spektrum.
+
+| Teil | Gemessen |
+|---|---|
+| Silben angleichen, 100 %, Ausdruck 0 | Schwankung der Silben um ihr Umfeld, gelernt: 6,8 → 4,1, 8,0 → 5,2 und 7,8 → 4,8 dB an drei echten Stimmen. Live schwächer, bei einem gleichmäßigen Chor sogar minimal schlechter (3,0 → 3,3 dB): für diesen Regler ist „Gelernt“ gedacht |
+| Plosive | künstlicher Stoß bei 60 Hz: −9,3 dB, daneben 0,000 dB. An echten Stimmen ausgelöst: keinmal, keinmal und 6-mal je Minute. Ob das echte P waren, hat niemand gehört |
+| Färbung, Drive 0 | Bit für Bit gleich, auch mit Oversampling |
+| Falsche Töne durch Drive | unter 20 kHz, Ton bei 5 kHz: −90 dB mit 20 dB Drive (4-fach), −78 dB mit 40 dB Drive (8-fach) |
+
+### Opto Röhre gegen einen echten LA-2A
+
+`werkzeuge/AnalogPasst.cpp` stellt den Kompressor so ein, dass er sich wie ein aufgenommenes Gerät bewegt. Daten: SignalTrain LA2A 1.1. Angepasst an neun Ausschnitte (113 s), geprüft an sechs anderen (495 s Musik), 5-ms-Blöcke:
+
+| Stellung | Hälfte der Zeit daneben weniger als | 95 % der Zeit weniger als |
+|---|---|---|
+| Compress, 65 | 0,27 bis 0,33 dB | 0,50 bis 1,27 dB |
+| Limit, 65 | 0,32 bis 0,33 dB | 1,11 bis 1,27 dB |
+| Limit, 80 | 0,37 bis 0,43 dB | 1,18 bis 1,21 dB |
+
+**Grenzen:** ein einziges Gerät, zwei Stellungen von Peak Reduction. Bei den künstlichen, springenden Testsignalen der Sammlung weicht es stark ab (95 % unter 12,5 dB, teils durch sehr tiefe Töne in kurzen Messblöcken). Die Röhrenfarbe ist nur auf den Klirrwert des Datenblatts eingestellt (0,25 % typisch), nicht an den Aufnahmen gemessen. „FET Schwarz“ beruht nur auf Handbuchwerten.

@@ -74,7 +74,8 @@ public:
     void setzeZ (int modul, int zusatz, double);
     void setzeRegler (int index, double wert);   // real unit, tells the host
     int art (int modul) const { return (int) f (modul, Dyn::rArt); }
-    int skalenArt (int modul) const { return art (modul) == Dyn::artStimme ? (int) Dyn::artStimme : (int) Dyn::artKompressor; }      // an empty place keeps the scales of the compressor
+    static int skalenFuer (int a) { return a == Dyn::artStimme || a == Dyn::artFaerbung ? a : (int) Dyn::artKompressor; }
+    int skalenArt (int modul) const { return skalenFuer (art (modul)); }      // an empty place keeps the scales of the compressor
     Dyn::ModulWerte modulWerte (int modul) const;
     void waehleVerhalten (int modul, int verhalten);   // detector and listening point go back to "wie Verhalten"
     void oeffneVerhalten (int modul);            // copies the values of the behaviour into the laboratory

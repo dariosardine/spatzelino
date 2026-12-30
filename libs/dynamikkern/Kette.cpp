@@ -87,7 +87,7 @@ void Kette::bereite (double r, Bau b)
     for (auto& v : warte) v.bereite (b.latenz);
     for (auto* p : { &fEin, &fSc[0], &fSc[1], &haupt, &ahead, &wHaupt, &wAhead, &summe, &hoerer, &gemischt }) p->bereite (n);
     for (auto& p : modulAus) p.bereite (n);
-    for (auto& k : modulKern) k.bereite (f, b.voraus * fein, n); for (auto& k : stimmKern) k.bereite (f, n);
+    for (auto& k : modulKern) k.bereite (f, b.voraus * fein, n); for (auto& k : stimmKern) k.bereite (f, n); for (auto& k : farbKern) k.bereite (f);
     for (auto* g : { &ein[0], &ein[1], &aus[0], &aus[1], &mix }) g->bereite (r); for (auto& g : wegPegel) g.bereite (f);
     for (auto& g : anteil) g.bereite (f);
     lautModul.bereite (f); lautGesamt.bereite (r); cBlende = 1 / (0.005 * r); still();
@@ -99,7 +99,7 @@ void Kette::still()
     for (auto& v : roh) v.still();
     for (auto& v : voraus) v.still();
     for (auto& v : warte) v.still();
-    for (auto& k : stimmKern) k.still(); for (auto& k : modulKern) k.still(); lautGesamt.neu(); blende = strukturBlende = 1; erstes = true; vergleich = 1;
+    for (auto& k : stimmKern) k.still(); for (auto& k : farbKern) k.still(); for (auto& k : modulKern) k.still(); lautGesamt.neu(); blende = strukturBlende = 1; erstes = true; vergleich = 1;
     for (auto* g : { &ein[0], &ein[1], &aus[0], &aus[1], &mix }) g->frisch = true; for (auto& g : wegPegel) g.frisch = true;
     for (auto& g : anteil) g.frisch = true;
 }
@@ -116,6 +116,15 @@ void Kette::weg (const KettenWerte& w, int nr, double* const* A, double* const* 
             double q = an1.ist; for (int i = 0; i < n; ++i) q = an1.schritt(); s.setze (m); if (q > 0) { s.rechne (A, H, n, getrennt, staerke, q, bau.voraus * fein); for (int i = 0; i < n; ++i) grSumme[i] += s.regelung[(size_t) i]; } else s.gr = 0;
             if (lauscht) for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) hoerer.p[c][i] = istHoeren == modulDifferenz || istHoeren == ausloeser ? H[c][i] - vorher[c][i] : istHoeren == steuersignal ? vorher[c][i] : 0;
             if (brauchtAus[platz]) { std::copy (A[0], A[0] + n, modulAus[platz].p[0]); std::copy (A[1], A[1] + n, modulAus[platz].p[1]); ausDa[platz] = true; } continue;
+        }
+        if ((int) m.f[rArt] == artFaerbung)
+        {
+            auto& s = farbKern[platz]; auto& an1 = anteil[platz]; an1.setze (m.f[rAn] > 0.5 ? 1 : 0); double vorher[2][stueck * maxFein], extra[2][stueck * maxFein]; const bool stumm = m.z[zHoerbar] > 0.5, lauscht = istHoeren >= modulDifferenz && platz == hm;
+            if (lauscht) for (int c = 0; c < 2; ++c) std::copy (H[c], H[c] + n, vorher[c]);
+            double q = an1.ist; for (int i = 0; i < n; ++i) q = an1.schritt(); s.setze (m); double* ex[2] { extra[0], extra[1] }; if (stumm) for (int c = 0; c < 2; ++c) std::copy (A[c], A[c] + n, extra[c]);
+            if (q > 0 && ! s.neutral()) { if (stumm) s.rechne (ex, n, grSumme, 0, q); else { if (getrennt) s.rechne (A, n, grSumme, 1, q); s.rechne (H, n, grSumme, 0, q); } } else s.gr = 0;
+            if (lauscht) for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) hoerer.p[c][i] = istHoeren == modulDifferenz || istHoeren == ausloeser ? H[c][i] - vorher[c][i] : istHoeren == steuersignal ? vorher[c][i] : 0;
+            if (brauchtAus[platz]) { for (int c = 0; c < 2; ++c) std::copy (stumm ? extra[c] : A[c], (stumm ? extra[c] : A[c]) + n, modulAus[platz].p[c]); ausDa[platz] = true; } continue;
         }
         if ((int) m.f[rArt] != artKompressor) continue;
         auto& k = modulKern[platz]; auto& an = anteil[platz]; an.setze (m.f[rAn] > 0.5 ? 1 : 0);

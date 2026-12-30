@@ -18,7 +18,7 @@ constexpr const char* quellen = "Eigenes Signal|Modul 1|Modul 2|Modul 3|Modul 4|
 const S leer { "–", S::linear, 0, 1, 0, 2, "", nullptr, "" };
 const S fest[festeJeModul] {
     { "An", S::wahl, 0, 1, 1, 0, "", "Aus|An", "Schaltet das Modul weich ein und aus." },
-    { "Art", S::wahl, 0, 1, 0, 0, "", "Leer|Kompressor|Gate|Stimme", "Was dieses Modul ist." },
+    { "Art", S::wahl, 0, 1, 0, 0, "", "Leer|Kompressor|Gate|Stimme|Anschlag|Aufwärts|Bänder|Spektral|Ausweichen|Spitzen|Färbung", "Was dieses Modul ist." },
     { "Mix", S::linear, 0, 100, 100, 0, "%", nullptr, "Mischt das Signal vor dem Modul dazu. 50 % ist Parallelkompression in einem Regler." },
     { "Stärke", S::linear, 0, 200, 100, 0, "%", nullptr, "Skaliert die Regelung in dB. 50 % heißt: halb so viel Reduktion, gleiche Bewegung." },
     { "Makeup", S::linear, -40, 40, 0, 1, "dB", nullptr, "Lautstärke hinter dem Modul. „Messen“ setzt den Wert, der gleich laut macht." },
@@ -104,7 +104,22 @@ const S neu[zEnde - zEqEnde] {
     { "Tempo dafür", S::logarithmisch, 0.5, 10, 3, 1, "s", nullptr, "So schnell folgt der Threshold." },
     { "Fenster folgt dem Ton", S::wahl, 0, 1, 0, 0, "", "Aus|An", "Messfenster und Hold sind genau eine halbe Schwingung des gelernten Tons lang. Der Bass bleibt sauber. Braucht die gelernte Karte." },
     { "Vibrato schützen", S::linear, 0, 100, 0, 0, "%", nullptr, "Auf gehaltenen Tönen mit Vibrato löst die Lautstärkebewegung keine Regelung aus. Braucht die gelernte Karte." },
-    { "Plosive bis", S::logNull, 20, 500, 0, 0, "Hz", nullptr, "Nur darunter wird der Stoß abgefangen. Links außen: knapp unter dem tiefsten gelernten Ton, sonst 110 Hz." } };
+    { "Plosive bis", S::logNull, 20, 500, 0, 0, "Hz", nullptr, "Nur darunter wird der Stoß abgefangen. Links außen: knapp unter dem tiefsten gelernten Ton, sonst 110 Hz." },
+    { "Farbe", S::wahl, 0, 1, 0, 0, "", "Röhre|FET|Diode|Übertrager|Band|Glanz", "Röhre: weich, viel gerade Obertöne. FET: kantiger, ungerade. Diode: früh und rau. Übertrager: Wärme unten. Band: runde Höhen. Glanz: nur neue Höhen." },
+    { "Hörbar", S::wahl, 0, 1, 0, 0, "", "Ja|Nur für andere Module", "Nur für andere Module: Der Klang bleibt unberührt, aber andere Module können auf das gefärbte Signal hören (Labor, „Hört auf“)." } };
+const S farbe[festeJeModul] {
+    fest[rAn], fest[rArt], { "Mix", S::linear, 0, 100, 100, 0, "%", nullptr, "Wie viel von der Farbe dazukommt." }, leer, fest[rMakeup], fest[rWirk], leer, leer,
+    { "Drive", S::linear, 0, 40, 0, 1, "dB", nullptr, "Wie heiß das Signal in das Bauteil geht. Links außen ist die Farbe ganz aus. Leise Stellen bleiben gleich laut." },
+    { "Gerade Obertöne", S::linear, 0, 200, 100, 0, "%", nullptr, "Klingen voll und warm." },
+    { "Ungerade Obertöne", S::linear, 0, 200, 100, 0, "%", nullptr, "Klingen dicht und kantig." },
+    { "Mit der Regelung", S::linear, 0, 200, 0, 0, "%", nullptr, "Je mehr die Kompressoren davor wegnehmen, desto mehr Farbe. 100 %: 1 dB Drive je dB." },
+    { "Höhenabfall", S::linear, 0, 12, 0, 1, "dB", nullptr, "Alte Geräte verlieren oben etwas. Ab Werk aus." },
+    { "Übertrager", S::linear, 0, 200, 0, 0, "%", nullptr, "Sättigt nur den Bass, wie Eisen im Signalweg." },
+    { "Bassverhalten", S::linear, -6, 6, 0, 1, "dB", nullptr, "Hebt oder senkt unter 70 Hz, wie ein Übertrager." },
+    { "Rauschen", S::linear, -121, -40, -121, 0, "dBFS", nullptr, "Grundrauschen des Geräts. Ab Werk aus." }, leer,
+    { "Arbeitspunkt", S::linear, -12, 12, 0, 1, "dB", nullptr, "0 dB: 0 VU ist ein Sinus mit −18 dBFS Spitze, genau wie in Level." },
+    { "Höhen sauber ab", S::logNull, 1000, 20000, 0, 0, "Hz", nullptr, "Darüber entsteht kaum Verzerrung. Gegen harsche S und Becken." },
+    leer, leer, leer, leer, leer };
 const S stimme[festeJeModul] {
     fest[rAn], fest[rArt], fest[rMix], { "Stärke", S::linear, 0, 200, 100, 0, "%", nullptr, "Skaliert alles, was dieses Modul verändert." }, fest[rMakeup], leer, leer, leer, leer, leer, leer, leer, leer, leer,
     { "Atmer", S::wahl, 0, 1, 1, 0, "", "Gehen mit|Bleiben|Bleiben, S auch", "Bleiben: Während eines Atmers halten alle Kompressoren still, er wird also nicht lauter als vorher. Die Atmer kommen aus Level." },
@@ -193,6 +208,7 @@ std::string Skala::text (double v) const
     if (this == &neu[0] && v <= -100.5) return "aus";
     if (this == &zus[zPlosivHz] && v <= 0) return "auto";
     if (this == &zus[zRauschen] && v < -120.5) return "aus";
+    if (this == &farbe[fRauschen] && v < -120.5) return "aus";
     const std::string e = einheit;
     if (e == "Hz") { if (hi == 22000 && v > 21900) return "aus"; return v >= 1000 ? zahl (v / 1000, v < 10000 ? 2 : 1) + " kHz" : zahl (v, v < 100 ? 1 : 0) + " Hz"; }
     if (e == "ms") return v <= 0 ? "0 ms" : v >= 999.5 ? zahl (v / 1000, 2) + " s" : zahl (v, v < 0.0995 ? 3 : v < 9.995 ? 2 : v < 99.95 ? 1 : 0) + " ms";
@@ -234,16 +250,16 @@ bool Skala::lies (const std::string& roh, double& w) const
     return true;
 }
 
-const Skala& festeSkala (int art, int f) { return f < 0 || f >= festeJeModul ? leer : art == artStimme ? stimme[f] : art == artKompressor || f <= rArt ? fest[f] : leer; }
+const Skala& festeSkala (int art, int f) { return f < 0 || f >= festeJeModul ? leer : art == artStimme ? stimme[f] : art == artFaerbung ? farbe[f] : art == artKompressor || f <= rArt ? fest[f] : leer; }
 const Skala& zusatzSkala (int z) { return z < zEq ? zus[z] : z < zEqEnde ? eq[(z - zEq) % 6] : neu[z - zEqEnde]; }
 const Skala& globalSkala (int g) { return global[g]; }
 bool globalBenutzt (int g) { return g == gEin || g == gAus || g == gBypass || g == gVorausschau || g == gStaerke || g == gMix || g == gOversampling || g == gBalance || g == gBetrieb || g == gBudget || g == gWeichheit; }
-bool festBenutzt (int art, int f) { return f <= rArt || (art == artKompressor && f < rPunch) || (art == artStimme && (f == rStaerke || f == rMakeup || (f >= sAtmer && f <= sBewegung))); }
+bool festBenutzt (int art, int f) { return f <= rArt || (art == artKompressor && f < rPunch) || (art == artStimme && (f == rStaerke || f == rMakeup || (f >= sAtmer && f <= sBewegung))) || (art == artFaerbung && farbe[std::clamp (f, 0, festeJeModul - 1)].name[0] != 0); }
 double notenSchlaege (int w) { return notenWert[std::clamp (w, 0, (int) std::size (notenWert) - 1)]; }
 
 ModulWerte::ModulWerte (int art)
 {
-    for (int i = 0; i < festeJeModul; ++i) f[(size_t) i] = art == artStimme ? stimme[i].start : fest[i].start;
+    for (int i = 0; i < festeJeModul; ++i) f[(size_t) i] = art == artStimme ? stimme[i].start : art == artFaerbung ? farbe[i].start : fest[i].start;
     f[rArt] = art;
     for (int i = 0; i < zEnde; ++i) z[(size_t) i] = zusatzSkala (i).start;
     static const double hz[eqBaender] = { 40, 100, 250, 600, 1500, 3500, 7000, 14000 };

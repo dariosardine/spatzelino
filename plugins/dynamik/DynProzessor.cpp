@@ -118,10 +118,11 @@ int Prozessor::stufen (int wahl, bool ex) const
     int s = wahl - 1;
     if (wahl == 0)
     {
-        // automatic: only when a compressor moves so fast that it makes wrong tones
+        // automatic: only when a compressor moves so fast that it makes wrong tones, or with colour
         s = 0;
         for (int m = 0; m < module; ++m)
-            if (art (m) == artKompressor && f (m, rAn) > 0.5 && f (m, rRatio) > 0 && (f (m, rAttack) < 0.5 || f (m, rRelease) < 10)) s = ex ? 3 : 1;
+            if (art (m) == artKompressor && f (m, rAn) > 0.5 && f (m, rRatio) > 0 && (f (m, rAttack) < 0.5 || f (m, rRelease) < 10)) s = std::max (s, ex ? 3 : 1);
+            else if (art (m) == artFaerbung && f (m, rAn) > 0.5 && (f (m, fDrive) > 0 || f (m, fEisen) > 0)) s = std::max (s, f (m, fDrive) > 20 ? (ex ? 4 : 3) : (ex ? 3 : 2));      // new overtones must not fold back
     }
     while (s > 0 && fs * (1 << s) > 1700000) --s;
     return s;
@@ -153,7 +154,7 @@ void Prozessor::uebernimm (int i, float n)
 {
     gelesen[(size_t) i] = n;
     if (i < ersterModul) { if (globalBenutzt (i)) w.g[(size_t) i] = globalSkala (i).wert (n); }
-    else if (i < ersterFreier) { const int m = (i - ersterModul) / festeJeModul, k = (i - ersterModul) % festeJeModul; const int a = k == rArt ? (int) artKompressor : (int) w.m[(size_t) m].f[rArt] == artStimme ? (int) artStimme : (int) artKompressor; if (festBenutzt (a, k)) w.m[(size_t) m].f[(size_t) k] = festeSkala (a, k).wert (n); }
+    else if (i < ersterFreier) { const int m = (i - ersterModul) / festeJeModul, k = (i - ersterModul) % festeJeModul; const int a = k == rArt ? (int) artKompressor : skalenFuer ((int) w.m[(size_t) m].f[rArt]); if (festBenutzt (a, k)) w.m[(size_t) m].f[(size_t) k] = festeSkala (a, k).wert (n); }
     else if (i < anzeigeGr) { const int z = freie[(size_t) (i - ersterFreier)].load (std::memory_order_relaxed); if (z >= 0) { const double v = zusatzSkala (z % 256).wert (n); w.m[(size_t) (z / 256)].z[(size_t) (z % 256)] = v; zusatz_[(size_t) (z / 256)][(size_t) (z % 256)].store (v, std::memory_order_relaxed); } }
 }
 void Prozessor::uebernimmAlles()
@@ -243,7 +244,7 @@ template <typename T> void Prozessor::verarbeite (juce::AudioBuffer<T>& b, juce:
         kette.rechne (x[0], x[1], l, w, hatSc ? sp : nullptr, takt);
         double ausH = 0; for (int k = 0; k < kan; ++k) for (int i = 0; i < l; ++i) { const double v = x[k][i]; ausH = std::max (ausH, std::abs (v)); spA[k] = std::max (spA[k], std::abs (v)); c[k][an + i] = (T) v; }
         // picture
-        auto& q = sammel; q.ein = std::max (q.ein, std::max (einH, einH2)); q.aus = std::max (q.aus, ausH); q.gr = std::min (q.gr, (double) kette.grGesamt.load (std::memory_order_relaxed)); for (int m = 0; m < module; ++m) if ((int) w.m[(size_t) m].f[rArt] == artKompressor) q.m[m] = std::min (q.m[m], (double) kette.modulKern[m].anzeige.gr.load (std::memory_order_relaxed)); else if ((int) w.m[(size_t) m].f[rArt] == artStimme) q.m[m] = std::min (q.m[m], (double) std::min (kette.stimmKern[m].gr.load (std::memory_order_relaxed), kette.stimmKern[m].plosiv.load (std::memory_order_relaxed)));
+        auto& q = sammel; q.ein = std::max (q.ein, std::max (einH, einH2)); q.aus = std::max (q.aus, ausH); q.gr = std::min (q.gr, (double) kette.grGesamt.load (std::memory_order_relaxed)); for (int m = 0; m < module; ++m) if ((int) w.m[(size_t) m].f[rArt] == artKompressor) q.m[m] = std::min (q.m[m], (double) kette.modulKern[m].anzeige.gr.load (std::memory_order_relaxed)); else if ((int) w.m[(size_t) m].f[rArt] == artStimme) q.m[m] = std::min (q.m[m], (double) std::min (kette.stimmKern[m].gr.load (std::memory_order_relaxed), kette.stimmKern[m].plosiv.load (std::memory_order_relaxed))); else if ((int) w.m[(size_t) m].f[rArt] == artFaerbung) q.m[m] = std::min (q.m[m], (double) kette.farbKern[m].gr.load (std::memory_order_relaxed));
         q.n += l;
         if (q.n >= spaltenLaenge)
         {
@@ -495,7 +496,7 @@ void Prozessor::timerCallback()
     // values that live on a free place follow the automation, everything else follows the window
     if (laeuft.load()) lern->schreiber.sorge ((int) (sekunde.load() * 1000)); else lern->schreiber.sorge (juce::jmax (0, (int) (sekunde.load() * 1000)));
     if (++uhr % 4 != 0) return;
-    { bool regelt = false; for (int m : reihe()) regelt |= art (m) == artStimme || f (m, rRatio) > 0; lern->takt (laeuft.load(), isNonRealtime(), regelt || fensterOffen.load() || (int) g (gBetrieb) != bLive); }
+    { bool regelt = false; for (int m : reihe()) regelt |= art (m) == artStimme || art (m) == artFaerbung || f (m, rRatio) > 0; lern->takt (laeuft.load(), isNonRealtime(), regelt || fensterOffen.load() || (int) g (gBetrieb) != bLive); }
     // the latency changes only while the song stands still; otherwise Cubase would drop out in the middle
     if (! laeuft.load() && ! isNonRealtime()) pruefeBau();
     if (makeup >= 0) { const juce::ScopedTryLock sl (getCallbackLock()); if (sl.isLocked() && kette.lautModul.genug()) makeupDb = -kette.lautModul.unterschied(); }

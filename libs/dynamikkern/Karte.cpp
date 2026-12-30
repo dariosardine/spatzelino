@@ -206,7 +206,7 @@ bool rechneVoraus (const Karte& k, const Analyse& a, const KettenWerte& werte, d
         if (q.f[rWirk] > 0 && q.f[rWirk] != 3 && q.f[rWirk] != 4) v.ungefaehr = true;
         if (q.z[zTrockenLow] > 0 || q.z[zTrockenHigh] < 21900) { q.z[zTrockenLow] = 0; q.z[zTrockenHigh] = 22000; v.ungefaehr = true; }
     }
-    auto kette = std::make_unique<Kette>(); kette->bereite (fs, { voraus * mal, 0, voraus * mal }); for (auto& q : kette->modulKern) q.vorschau = true; for (auto& q : kette->stimmKern) q.vorschau = true;
+    auto kette = std::make_unique<Kette>(); kette->bereite (fs, { voraus * mal, 0, voraus * mal }); for (auto& q : kette->modulKern) q.vorschau = true; for (auto& q : kette->stimmKern) q.vorschau = true; for (auto& q : kette->farbKern) q.vorschau = true;
     v.gr.assign ((size_t) k.ms, 0.0f); v.aus.assign ((size_t) k.ms, -200.0f); v.ausSp.assign ((size_t) k.ms, -200.0f); const double st = std::max (1e-6, werte.g[gStaerke] * 0.01); size_t vib = 0; Takt takt; takt.laeuft = true; takt.tempo = tempo; takt.ppqJeSample = tempo / 60 / fs;
     for (int i = std::max (0, von - 1500); i < bis + voraus; ++i)
     {

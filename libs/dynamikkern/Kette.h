@@ -1,6 +1,7 @@
 #pragma once
 #include "Kompressor.h"
 #include "Stimme.h"
+#include "Faerbung.h"
 #include <memory>
 
 namespace Dyn
@@ -50,7 +51,7 @@ public:
     std::atomic<int> misst { -1 };                                         // module whose makeup is being measured
     LautPaar lautModul, lautGesamt;                                        // audio thread writes, look at them only when it does not measure
     std::atomic<float> ausgleich { 0 };                                    // dB, output against input, for the comparison
-    Kompressor modulKern[module]; Stimme stimmKern[module];
+    Kompressor modulKern[module]; Stimme stimmKern[module]; Faerbung farbKern[module];
     bool atmerJetzt = false, sJetzt = false;                               // set from outside for every piece
     std::atomic<float> kosten[module] {};                                  // percent of one core
     std::atomic<float> grGesamt { 0 };
