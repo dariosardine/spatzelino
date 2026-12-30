@@ -163,12 +163,12 @@ public:
     void baue (Kennlinie c, double h)
     {
         const double grenze = 0.97 / h; c.k = std::min (c.k, grenze); c.kEnde = std::min (c.kEnde, grenze);
-        double L = von; size_t i = 0; double vorL = von, vorG = 0;
+        double L = von, weite = 0.05; size_t i = 0; double vorL = von, vorG = 0;
         for (; i < g.size();)
         {
             const double G = c (L), y = L + h * G, ziel = von + schritt * (double) i;
             if (y >= ziel) { const double t = y > vorL ? (ziel - vorL) / (y - vorL) : 1; g[i++] = vorG + (G - vorG) * std::clamp (t, 0.0, 1.0); }
-            else { vorL = y; vorG = G; L += 0.05; }
+            else { if (y > vorL && L > von) weite = std::clamp (0.05 * weite / (y - vorL), 0.05, 1.5); vorL = y; vorG = G; L += weite; }     // flat parts in longer steps
         }
     }
     double operator() (double L) const noexcept

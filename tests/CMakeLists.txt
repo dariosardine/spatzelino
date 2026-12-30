@@ -52,3 +52,14 @@ target_sources(DynamikTests PRIVATE DynamikTests.cpp ${SPATZELINO_DYNAMIK})
 target_include_directories(DynamikTests PRIVATE ../plugins/dynamik)
 target_compile_definitions(DynamikTests PRIVATE SPATZELINO_TEST=1 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 SPATZELINO_LISTE="${CMAKE_SOURCE_DIR}/docs/dynamik-regler.txt")
 target_link_libraries(DynamikTests PRIVATE spatzelino_basis juce::juce_audio_formats juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+juce_add_console_app(DynLabor PRODUCT_NAME "DynLabor")
+target_sources(DynLabor PRIVATE ../werkzeuge/DynLabor.cpp ${SPATZELINO_DYNAMIK})
+target_include_directories(DynLabor PRIVATE ../plugins/dynamik)
+target_compile_definitions(DynLabor PRIVATE SPATZELINO_TEST=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(DynLabor PRIVATE spatzelino_basis juce::juce_audio_formats juce::juce_recommended_config_flags)
+set_target_properties(DynLabor PROPERTIES EXCLUDE_FROM_ALL ON EXCLUDE_FROM_DEFAULT_BUILD ON)     # only for measuring by hand
+if (MSVC)
+    target_link_options(DynamikTests PRIVATE /STACK:67108864)      # the tests keep whole processors on the stack
+    target_link_options(DynamikKernTests PRIVATE /STACK:67108864)
+endif()

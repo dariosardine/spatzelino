@@ -11,7 +11,7 @@ static juce::String zahl (double v, int stellen) { const auto t = juce::String (
 // ---------------------------------------------------------------- one value
 Feld::Feld (Prozessor& pr) : p (pr) { setRepaintsOnMouseActivity (false); }
 void Feld::binde (Bindung n) { eingabe.reset(); b = std::move (n); live = nullptr; gegenlaeufig = nullptr; fremdbestimmt = false; setTooltip (b.skala ? u (b.skala->hilfe) : juce::String()); zuletzt = -1e9; repaint(); }
-void Feld::bindeFest (int m, int k) { auto* q = &p; const int i = modulRegler (m, k); const auto& s = festeSkala (artKompressor, k); binde ({ &s, [q, m, k] { return q->f (m, k); }, [q, i] (double v) { q->setzeRegler (i, v); }, i, m, -1, u (s.name) }); }
+void Feld::bindeFest (int m, int k) { auto* q = &p; const int i = modulRegler (m, k); const auto& s = festeSkala (artKompressor, k); binde ({ &s, [q, m, k] { return q->f (m, k); }, [q, i, m, k] (double v) { if (k == rVerhalten) { if ((int) v == vEigen) q->oeffneVerhalten (m); else q->waehleVerhalten (m, (int) v); } else q->setzeRegler (i, v); }, i, m, -1, u (s.name) }); }
 void Feld::bindeGlobal (int k) { auto* q = &p; const auto& s = globalSkala (k); binde ({ &s, [q, k] { return q->g (k); }, [q, k] (double v) { q->setzeRegler (k, v); }, k, -1, -1, u (s.name) }); }
 void Feld::bindeZusatz (int m, int z) { auto* q = &p; const auto& s = zusatzSkala (z); binde ({ &s, [q, m, z] { return q->z (m, z); }, [q, m, z] (double v) { q->setzeZ (m, z, v); }, -1, m, z, u (s.name) }); }
 void Feld::anfang() { const int i = b.regler >= 0 ? b.regler : b.zusatz >= 0 && p.freiFuer (b.modul, b.zusatz) >= 0 ? ersterFreier + p.freiFuer (b.modul, b.zusatz) : -1; if (i >= 0) p.regler[(size_t) i]->beginChangeGesture(); }
@@ -52,7 +52,7 @@ void Feld::mouseDown (const juce::MouseEvent& e)
     if (e.mods.isPopupMenu()) { menue(); return; }
     if (e.mods.isCommandDown() || e.mods.isCtrlDown()) { anfang(); setze (b.skala->start); ende(); return; }
     if (b.skala->form == Skala::wahl) { waehle(); return; }
-    zieht = true; startNorm = b.skala->norm (b.lies()); if (gegenlaeufig) gegenStart = gegenlaeufig->b.lies(); anfang(); if (gegenlaeufig && e.mods.isAltDown()) gegenlaeufig->anfang();
+    zieht = true; startNorm = b.skala->norm (b.lies()); if (gegenlaeufig) gegenStart = gegenlaeufig->b.lies(); anfang(); gegen = gegenlaeufig != nullptr && e.mods.isAltDown(); if (gegen) gegenlaeufig->anfang();
 }
 void Feld::mouseDrag (const juce::MouseEvent& e)
 {
@@ -60,9 +60,9 @@ void Feld::mouseDrag (const juce::MouseEvent& e)
     const double n = juce::jlimit (0.0, 1.0, startNorm - e.getDistanceFromDragStartY() * (e.mods.isShiftDown() ? 0.0004 : 0.004)); double v = b.skala->wert (n);
     if (b.skala->form == Skala::linear && b.skala->stellen <= 1) { const double s = b.skala->stellen == 0 ? 1 : 0.1; v = std::round (v / s) * s; }
     const double alt = b.skala->wert (startNorm); setze (v);
-    if (gegenlaeufig && e.mods.isAltDown()) gegenlaeufig->setze (juce::jlimit (gegenlaeufig->b.skala->lo, gegenlaeufig->b.skala->hi, gegenStart - (v - alt)));
+    if (gegen) gegenlaeufig->setze (juce::jlimit (gegenlaeufig->b.skala->lo, gegenlaeufig->b.skala->hi, gegenStart - (v - alt)));
 }
-void Feld::mouseUp (const juce::MouseEvent& e) { if (zieht) { ende(); if (gegenlaeufig && e.mods.isAltDown()) gegenlaeufig->ende(); zieht = false; p.merkeStand(); repaint(); } }
+void Feld::mouseUp (const juce::MouseEvent& e) { if (zieht) { ende(); if (gegen && gegenlaeufig) gegenlaeufig->ende(); gegen = false; zieht = false; p.merkeStand(); repaint(); } }
 void Feld::mouseDoubleClick (const juce::MouseEvent&) { if (b.skala != nullptr && b.skala->form != Skala::wahl) tippe(); }
 void Feld::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
@@ -138,7 +138,7 @@ void Bild::maleSong (juce::Graphics& g, Rechteck f)
     pe.lineTo (f.getRight(), welle.getBottom()); pe.closeSubPath(); g.setColour (juce::Colour (0xff3a4056)); g.fillPath (pe);
     pg.startNewSubPath (f.getX(), f.getY()); for (int x = 0; x < w; ++x) pg.lineTo (f.getX() + (float) x, f.getY() + f.getHeight() * (float) (-gr[(size_t) x] / tief)); pg.lineTo (f.getRight(), f.getY()); pg.closeSubPath(); g.setColour (C::accent.withAlpha (0.55f)); g.fillPath (pg);
     // the five strongest places, at least five seconds apart
-    std::vector<int> n; for (int i = 0; i < bis; ++i) if (p.song[(size_t) i].gr.load() < -0.5f) n.push_back (i); std::sort (n.begin(), n.end(), [this] (int a, int b) { return p.song[(size_t) a].gr.load() < p.song[(size_t) b].gr.load(); }); std::vector<int> gut; for (int i : n) { if (gut.size() >= 5) break; bool nah = false; for (int k : gut) nah |= std::abs (k - i) < std::max (50, bis / 10); if (! nah) gut.push_back (i); }
+    std::vector<std::pair<float, int>> n; for (int i = 0; i < bis; ++i) if (const float q = p.song[(size_t) i].gr.load(); q < -0.5f) n.push_back ({ q, i }); std::sort (n.begin(), n.end()); std::vector<int> gut; for (auto& [wert, i] : n) { if (gut.size() >= 5) break; bool nah = false; for (int k : gut) nah |= std::abs (k - i) < std::max (50, bis / 10); if (! nah) gut.push_back (i); }
     g.setFont (Look::font (11, 1)); g.setColour (C::text); for (int i : gut) { const float x = f.getX() + (float) i / (float) bis * f.getWidth(), y = f.getY() + f.getHeight() * (float) (-p.song[(size_t) i].gr.load() / tief); const int s = i / 10; g.fillEllipse (Rechteck (6, 6).withCentre ({ x, y })); g.drawText (juce::String (s / 60) + ":" + juce::String (s % 60).paddedLeft ('0', 2) + u ("  −") + zahl (-p.song[(size_t) i].gr.load(), 1), Rechteck (juce::jlimit (f.getX(), f.getRight() - 80, x - 40), juce::jmin (y + 3, f.getBottom() - 14), 80, 14), Justification::centred); }
     const float x = f.getX() + (float) (p.sekunde.load() * 10 / bis) * f.getWidth(); if (x <= f.getRight()) { g.setColour (juce::Colours::white); g.drawVerticalLine ((int) x, welle.getY(), f.getBottom()); }
     g.setFont (Look::font (10.5f)); g.setColour (C::muted); g.drawText ("0 dB", Rechteck (f.getRight() + 5, f.getY() - 7, 44, 14), Justification::centredLeft); g.drawText (u ("−") + zahl (tief, 0), Rechteck (f.getRight() + 5, f.getBottom() - 7, 44, 14), Justification::centredLeft);
@@ -240,7 +240,7 @@ Liste::Liste (Prozessor& pr) : p (pr)
     addAndMakeVisible (sichern); sichern.setButtonText ("Als Preset sichern"); sichern.setTooltip (u ("Sichert die ganze Kette. Schwellen werden als Abstand zum Arbeitspegel gemerkt."));
     sichern.onClick = [this]
     {
-        auto* w = new juce::AlertWindow ("Preset sichern", u ("Name und Stichwörter"), juce::MessageBoxIconType::NoIcon); w->setLookAndFeel (&Look::shared()); w->addTextEditor ("n", {}, "Name"); w->addTextEditor ("s", {}, u ("Stichwörter")); w->addButton ("Sichern", 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton ("Abbrechen", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        auto* w = new juce::AlertWindow ("Preset sichern", u ("Name und Stichwörter"), juce::MessageBoxIconType::NoIcon); dialog = w; w->setLookAndFeel (&Look::shared()); w->addTextEditor ("n", {}, "Name"); w->addTextEditor ("s", {}, u ("Stichwörter")); w->addButton ("Sichern", 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton ("Abbrechen", 0, juce::KeyPress (juce::KeyPress::escapeKey));
         w->enterModalState (true, juce::ModalCallbackFunction::create ([w, s = juce::Component::SafePointer<Liste> (this)] (int r) { if (r == 1 && s) { Vorlagen::speichere (s->p, w->getTextEditorContents ("n"), w->getTextEditorContents ("s")); s->neu(); } }), true);
     };
     neu();

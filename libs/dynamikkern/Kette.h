@@ -40,6 +40,7 @@ public:
     void rechne (double* l, double* r, int n, const KettenWerte&, const double* const* sc, const Takt&);
 
     void setzeHoeren (Hoeren h, int modul) noexcept { sollHoeren.store (h); hoerModul.store (modul); }
+    int hoeren() const noexcept { return sollHoeren.load(); }
     bool hoertGerade (int h, int modul) const noexcept { return sollHoeren.load() == h && (h < modulDifferenz || hoerModul.load() == modul); }
     std::atomic<bool> lupe { false }, lautMessen { false };
     std::atomic<int> misst { -1 };                                         // module whose makeup is being measured

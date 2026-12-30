@@ -95,6 +95,11 @@ int main()
         g.stufen = 3; pruefe (Pruefstand::gemesseneLatenz (g, fs) == g.latenz(), z ("gemeldete Latenz stimmt mit 8-fach: %.0f Samples", g.latenz()));
         G f; f.stufen = 2; f.m().f[rThreshold] = -60; f.m().f[rRatio] = 0.75; f.m().f[rMix] = 50; f.m().f[rAttack] = 50; f.m().f[rRelease] = 2000; double s = 0; const double b = Pruefstand::frequenzgang (f, fs, 1000, -20); for (double hz : { 40.0, 200.0, 5000.0, 12000.0, 18000.0 }) s = std::max (s, std::abs (Pruefstand::frequenzgang (f, fs, hz, -20) - b)); pruefe (s < 0.1, z ("Mix 50 %% mit Oversampling: Klangunterschied hoechstens %.3f dB", s));
     }
+    {   // detector behind the gain together with lookahead: the loop must not swing
+        double u = 0; for (int v : { (int) vRoehre, (int) vKlassisch, (int) vBus }) { G q; q.vorausMs = 30; q.m().f[rVerhalten] = v; q.m().f[rErkennung] = 1; q.m().f[rThreshold] = -30; q.m().f[rRatio] = 0.9; q.m().f[rAttack] = 1; q.m().f[rRelease] = 50; Pruefstand::Signal h2 (96000, -60); std::fill (h2.begin() + 24000, h2.end(), -10); const auto k = Pruefstand::regelkurve (q, h2, fs); double a = 0, b = -100; for (size_t i = 60000; i < k.size(); ++i) { a = std::min (a, k[i]); b = std::max (b, k[i]); } u = std::max (u, b - a); }
+        pruefe (u < 0.05, z ("Hoerpunkt dahinter mit 30 ms Vorausschau schwingt nicht: %.4f dB", u));
+        G t; t.m().f[rThreshold] = -30; t.m().f[rRatio] = 0.75; t.m().f[rWirk] = 4; bool getan = false; t.automation = [&] (std::int64_t s, KettenWerte& w) { if (s >= 24000 && ! getan) { w.m[0].f[rWirk] = 0; getan = true; } }; const auto k = Pruefstand::regelkurve (t, Pruefstand::Signal (48000, -10), fs); pruefe (std::abs (k.back() + 15) < 0.02, z ("von „nur rechts“ zu Stereo: %.2f dB", k.back()));
+    }
     {   // aliasing and bass
         double letzte = 0; for (int st = 0; st <= 5; ++st) { G g; g.stufen = st; g.m().f[rThreshold] = -30; g.m().f[rRatio] = 0.9; g.m().f[rAttack] = 0.05; g.m().f[rRelease] = 5; letzte = Pruefstand::spiegel (g, fs, 5000, -6, 20000); std::printf ("       Spiegel unter 20 kHz bei %d-fach, 5 kHz, Attack 0,05 ms, Release 5 ms: %.1f dB\n", 1 << st, letzte); }
         pruefe (letzte < -100, z ("Spiegelfrequenzen auf hoechster Stufe: %.1f dB", letzte));

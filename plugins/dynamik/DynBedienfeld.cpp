@@ -7,12 +7,10 @@ namespace C = Look::C;
 static juce::String zahl (double v, int stellen) { const auto t = juce::String (std::abs (v), stellen); return (v < 0 && t.getDoubleValue() > 0 ? u ("−") : juce::String()) + t.replaceCharacter ('.', ','); }
 static juce::String mitZeichen (double v, int stellen) { return (v < 0 ? u ("−") : juce::String ("+")) + zahl (std::abs (v), stellen); }
 static const Skala wegSkala[wege] { { "Weg A", Skala::linear, -60, 12, -6, 1, "dB", nullptr, "Pegel des Parallelwegs. −60 dB ist aus." }, { "Weg B", Skala::linear, -60, 12, -6, 1, "dB", nullptr, "Pegel des Parallelwegs. −60 dB ist aus." }, { "Weg C", Skala::linear, -60, 12, -6, 1, "dB", nullptr, "Pegel des Parallelwegs. −60 dB ist aus." }, { "Weg D", Skala::linear, -60, 12, -6, 1, "dB", nullptr, "Pegel des Parallelwegs. −60 dB ist aus." }, { "Weg E", Skala::linear, -60, 12, -6, 1, "dB", nullptr, "Pegel des Parallelwegs. −60 dB ist aus." } };
-struct Rechner { juce::ThreadPool pool { juce::ThreadPoolOptions().withNumberOfThreads (1) }; };
-static juce::SharedResourcePointer<Rechner>& rechner() { static thread_local juce::SharedResourcePointer<Rechner> r; return r; }
 
 Bedienfeld::Bedienfeld (Prozessor& pr) : AudioProcessorEditor (pr), p (pr), inhalt (*this), bild (pr), kurve (pr), reihe (pr), liste (pr)
 {
-    p.oeffneBild(); setLookAndFeel (&Look::shared()); addAndMakeVisible (inhalt); for (auto* c : std::initializer_list<juce::Component*> { &bild, &kurve, &reihe }) inhalt.addAndMakeVisible (c); inhalt.addChildComponent (liste); setWantsKeyboardFocus (true);
+    p.oeffneBild(); if (! p.pool) p.pool = std::make_unique<juce::ThreadPool> (juce::ThreadPoolOptions().withNumberOfThreads (1)); setLookAndFeel (&Look::shared()); addAndMakeVisible (inhalt); for (auto* c : std::initializer_list<juce::Component*> { &bild, &kurve, &reihe }) inhalt.addAndMakeVisible (c); inhalt.addChildComponent (liste); setWantsKeyboardFocus (true);
     static const char* rn[] = { "Aufgabe", "Module", "Labor" }; static const char* rh[] = { "Fertige Zusammenstellungen nach Instrument und Ziel.", "Die Kette mit den Hauptreglern.", "Jeder Einzelwert eines Moduls." };
     for (int i = 0; i < 3; ++i) { knopf (reiter[i], rn[i], rh[i], [this, i] { zeige (i); }); reiterLeiste.addAndMakeVisible (reiter[i]); reiter[i].setRadioGroupId (77, juce::dontSendNotification); }
     inhalt.addAndMakeVisible (reiterLeiste);
@@ -38,7 +36,7 @@ Bedienfeld::Bedienfeld (Prozessor& pr) : AudioProcessorEditor (pr), p (pr), inha
     setResizeLimits (breite / 2, hoeheJetzt() / 2, breite * 3, hoeheJetzt() * 3); setSize (juce::roundToInt (breite * m), juce::roundToInt ((float) hoeheJetzt() * m));
     zeige (juce::jlimit (0, 2, p.ansicht.load() == 0 ? (int) moduleSeite : p.ansicht.load() - 1)); startTimerHz (30);
 }
-Bedienfeld::~Bedienfeld() { stopTimer(); p.fensterOffen = false; p.kette.setzeHoeren (Kette::normal, 0); p.kette.lupe = false; setLookAndFeel (nullptr); }
+Bedienfeld::~Bedienfeld() { stopTimer(); ++*probeNr; delete dialog.getComponent(); p.fensterOffen = false; p.kette.setzeHoeren (Kette::normal, 0); p.kette.lupe = false; setLookAndFeel (nullptr); }
 int Bedienfeld::hoeheJetzt() const { return p.kompakt.load() ? hoehe - bildHoehe - 10 : hoehe; }
 void Bedienfeld::knopf (juce::TextButton& b, const char* t, const char* h, std::function<void()> f) { inhalt.addAndMakeVisible (b); b.setButtonText (u (t)); b.setTooltip (u (h)); b.setWantsKeyboardFocus (false); if (f) b.onClick = std::move (f); }
 void Bedienfeld::hoere (Knopf& b, const char* t, const char* h, int art)
@@ -57,9 +55,9 @@ bool Bedienfeld::keyPressed (const juce::KeyPress& k)
     if (k == juce::KeyPress ('y', juce::ModifierKeys::commandModifier, 0) || k == juce::KeyPress ('z', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0)) { p.vor(); return true; }
     return false;
 }
-void Bedienfeld::zeige (int a) { p.ansicht = a + 1; if (a == labor && modul < 0) { const auto r = p.reihe(); if (! r.empty()) { modul = r.front(); reihe.offen = modul; } } baueFelder(); }
+void Bedienfeld::zeige (int a) { p.ansicht = a + 1; if (a == aufgabe && p.kette.hoeren() >= Kette::modulDifferenz) p.kette.setzeHoeren (Kette::normal, 0); if (a == labor && modul < 0) { const auto r = p.reihe(); if (! r.empty()) { modul = r.front(); reihe.offen = modul; } } baueFelder(); }
 void Bedienfeld::zeigeLabor (int s) { laborSeite = s; baueFelder(); }
-void Bedienfeld::oeffne (int m) { modul = m; reihe.offen = m; baueFelder(); }
+void Bedienfeld::oeffne (int m) { modul = m; reihe.offen = m; if (const int h = p.kette.hoeren(); h >= Kette::modulDifferenz) p.kette.setzeHoeren (m < 0 ? Kette::normal : (Kette::Hoeren) h, juce::jmax (0, m)); baueFelder(); }     // a listening aid follows the open module
 Feld& Bedienfeld::feld (int i) { while (felder.size() <= i) { auto* f = felder.add (new Feld (p)); inhalt.addAndMakeVisible (f); } return *felder[i]; }
 
 void Bedienfeld::baueFelder()
@@ -147,6 +145,7 @@ void Bedienfeld::male (juce::Graphics& g)
         if (! an) { g.setColour (C::muted); g.drawFittedText (u ("Ratio 1:1: Das Modul lässt jedes Bit durch. Punkt im Bild ziehen: rechts und links Threshold, hoch und runter Ratio."), 270, y, 214, 60, Justification::topLeft, 4, 0.9f); }
     }
     juce::String f; bool level = false; const double ap = p.arbeitspegel (level); f << "Arbeitspegel " << zahl (ap, 1) << (level ? u (" dBFS (aus Level). ") : u (" dBFS (Annahme, Level hat hier noch nicht gelernt). ")) << u ("Threshold liegt ") << zahl (std::abs (p.f (modul, rThreshold) - ap), 1) << (p.f (modul, rThreshold) >= ap ? u (" dB darüber.") : u (" dB darunter."));
+    if (! p.quelleErreichbar (modul)) { f = u ("Dieses Modul hört auf ein Modul, das erst danach kommt. Bis du die Reihenfolge änderst, hört es auf sich selbst."); g.setColour (C::amber); g.setFont (Look::font (12)); g.drawText (f, 24, hoeheJetzt() - 30, 1070, 22, Justification::centredLeft); return; }
     if (p.ungueltig.load()) { f = u ("Am Eingang kamen ungültige Zahlen an. Das Plugin hat kurz stumm geschaltet, die Ursache liegt davor."); g.setColour (C::warn); } else g.setColour (C::muted); if (p.lerntController() >= 0) { f = u ("Drehe jetzt am Controller, der diesen Regler steuern soll."); g.setColour (C::accent); }
     g.setFont (Look::font (12)); g.drawText (f, 24, hoeheJetzt() - 30, 1070, 22, Justification::centredLeft);
 }
@@ -155,7 +154,7 @@ void Bedienfeld::rechneProbe (bool sofort)
     if (modul < 0 || p.f (modul, rRatio) <= 0) return; juce::String woher; const double hz = p.tonFuerBass (woher), tempo = p.tempo.load(); auto w = p.modulWerte (modul); const double gr = juce::jlimit (4.0, 24.0, 12.0);
     const auto rechne = [w, hz, tempo, gr, woher] { Probe q; q.da = true; q.hz = hz; q.woher = woher; const auto a = probiere (w, hz, gr, tempo); q.klirr = a.klirr; q.attack = a.attack; q.release = a.release; q.hold = std::ceil (5000 / hz) / 10; if (q.klirr > 1 && w.f[rHold] < q.hold) { auto v = w; v.f[rHold] = q.hold; q.klirrHold = probiere (v, hz, gr, tempo).klirr; } else q.hold = 0; return q; };
     if (sofort) { probe = rechne(); inhalt.repaint(); return; }
-    const int nr = ++*probeNr; auto z = probeNr; rechner()->pool.addJob ([rechne, nr, z, s = juce::Component::SafePointer<Bedienfeld> (this)]
+    const int nr = ++*probeNr; auto z = probeNr; p.pool->addJob ([rechne, nr, z, s = juce::Component::SafePointer<Bedienfeld> (this)]
     { if (z->load() != nr) return; const auto q = rechne(); juce::MessageManager::callAsync ([q, nr, z, s] { if (s != nullptr && z->load() == nr) { s->probe = q; s->inhalt.repaint(); } }); });
 }
 void Bedienfeld::timerCallback()
@@ -184,7 +183,7 @@ void Bedienfeld::mehrMenue()
         const auto groesse = [this] (float f) { setSize (juce::roundToInt (breite * f), juce::roundToInt ((float) hoeheJetzt() * f)); };
         if (r >= 10 && r < 16) groesse ((float) gr[r - 10] / 100); else if (r == 20) { if (auto* d = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds())) groesse (juce::jmin ((float) d->userArea.getWidth() * 0.98f / breite, (float) d->userArea.getHeight() * 0.92f / (float) hoeheJetzt())); }
         else if (r == 1) { const float f = p.fensterMass.load(); p.kompakt = ! p.kompakt.load(); if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) breite / hoeheJetzt()); setResizeLimits (breite / 2, hoeheJetzt() / 2, breite * 3, hoeheJetzt() * 3); groesse (f); baueFelder(); }
-        else if (r == 2) { auto* w = new juce::AlertWindow ("Tiefster Ton", u ("In Hz oder als Note, zum Beispiel 41 oder E1. Leer: automatisch."), juce::MessageBoxIconType::NoIcon); w->setLookAndFeel (&Look::shared()); w->addTextEditor ("t", {}); w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton ("Abbrechen", 0, juce::KeyPress (juce::KeyPress::escapeKey)); w->enterModalState (true, juce::ModalCallbackFunction::create ([w, s2 = s1] (int k) { if (k == 1 && s2) { double v = 0; const auto t = w->getTextEditorContents ("t").trim(); s2->p.tiefsterTon = t.isNotEmpty() && zusatzSkala (zGlockeHz).lies (t.toStdString(), v) ? v : 0.0; } }), true); }
+        else if (r == 2) { auto* w = new juce::AlertWindow ("Tiefster Ton", u ("In Hz oder als Note, zum Beispiel 41 oder E1. Leer: automatisch."), juce::MessageBoxIconType::NoIcon); dialog = w; w->setLookAndFeel (&Look::shared()); w->addTextEditor ("t", {}); w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton ("Abbrechen", 0, juce::KeyPress (juce::KeyPress::escapeKey)); w->enterModalState (true, juce::ModalCallbackFunction::create ([w, s2 = s1] (int k) { if (k == 1 && s2) { double v = 0; const auto t = w->getTextEditorContents ("t").trim(); s2->p.tiefsterTon = t.isNotEmpty() && zusatzSkala (zGlockeHz).lies (t.toStdString(), v) ? v : 0.0; } }), true); }
         else if (r == 4) p.ungueltig = false; else if (r == 3) { p.merkeStand(); p.lade (Prozessor::start()); p.merkeStand(); }
     });
 }

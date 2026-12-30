@@ -247,7 +247,7 @@ template <typename T> void Prozessor::verarbeite (juce::AudioBuffer<T>& b, juce:
 // ---------------------------------------------------------------- values
 void Prozessor::setzeZ (int m, int z, double v)
 {
-    if (const int fr = freiFuer (m, z); fr >= 0) { setzeRegler (ersterFreier + fr, v); }
+    if (const int fr = freiFuer (m, z); fr >= 0) { const auto& s = zusatzSkala (z); v = s.wert ((float) s.norm (v)); setzeRegler (ersterFreier + fr, v); }     // exactly what the automation place can hold
     zusatz_[(size_t) m][(size_t) z].store (v); geaendert();
 }
 void Prozessor::setzeRegler (int i, double v) { auto* r = regler[(size_t) i]; if (auto* s = r->skala()) { const auto n = (float) s->norm (v); if (n != r->getValue()) r->setValueNotifyingHost (n); } }
@@ -255,6 +255,11 @@ ModulWerte Prozessor::modulWerte (int m) const
 {
     ModulWerte w1; for (int k = 0; k < festeJeModul; ++k) if (festBenutzt (artKompressor, k)) w1.f[(size_t) k] = f (m, k);
     for (int i = 0; i < zEnde; ++i) w1.z[(size_t) i] = z (m, i); return w1;
+}
+void Prozessor::waehleVerhalten (int m, int v)
+{
+    if ((int) f (m, rVerhalten) == vEigen && v != vEigen) { setzeRegler (modulRegler (m, rErkennung), 0); setzeRegler (modulRegler (m, rHoerpunkt), -1); }
+    setzeRegler (modulRegler (m, rVerhalten), v);
 }
 void Prozessor::oeffneVerhalten (int m)
 {
@@ -287,7 +292,7 @@ void Prozessor::loescheModul (int m)
 void Prozessor::verdoppleModul (int m)
 {
     const auto w1 = modulWerte (m); const int neu = neuesModul(); if (neu < 0) return;
-    for (int k = rMix; k < festeJeModul; ++k) if (festBenutzt (artKompressor, k)) setzeRegler (modulRegler (neu, k), w1.f[(size_t) k]);
+    setzeRegler (modulRegler (neu, rAn), w1.f[rAn]); for (int k = rMix; k < festeJeModul; ++k) if (festBenutzt (artKompressor, k)) setzeRegler (modulRegler (neu, k), w1.f[(size_t) k]);
     for (int i = 0; i < zEnde; ++i) setzeZ (neu, i, w1.z[(size_t) i]);
     const auto r = reihe(); verschiebe (neu, (int) (std::find (r.begin(), r.end(), m) - r.begin()) + 1);
 }
@@ -302,6 +307,7 @@ int Prozessor::freiFuer (int m, int z) const { for (int i = 0; i < frei; ++i) if
 int Prozessor::belegeFrei (int m, int z1)
 {
     if (const int da = freiFuer (m, z1); da >= 0) return da;
+    if (gehoertZumVerhalten (z1)) oeffneVerhalten (m);                             // otherwise the behaviour would overrule the automation
     for (int i = 0; i < frei; ++i) if (freie[(size_t) i].load() < 0) { const double v = z (m, z1); regler[(size_t) (ersterFreier + i)]->setValue ((float) zusatzSkala (z1).norm (v)); freie[(size_t) i].store (m * 256 + z1); setzeRegler (ersterFreier + i, v); geaendert(); updateHostDisplay (ChangeDetails().withParameterInfoChanged (true)); return i; }
     return -1;
 }
@@ -327,8 +333,17 @@ Prozessor::Stand Prozessor::start()
     }
     s.weg.fill (-6); s.frei.fill (-1); return s;
 }
-void Prozessor::lade (const Stand& s, bool globales)
+bool Prozessor::quelleErreichbar (int m) const
 {
+    const int q = (int) z (m, zQuelle) - qModul; if (q < 0 || q >= module) return true; if (q == m || art (q) == artLeer) return false;
+    const int wq = (int) z (q, zWeg), wm = (int) z (m, zWeg); if (wq != wm) return wm == 0 || (wq != 0 && wq < wm);       // parallel ways come first, in their order
+    for (int o : reihe()) { if (o == q) return true; if (o == m) return false; } return false;
+}
+void Prozessor::lade (const Stand& neu, bool globales)
+{
+    auto s = neu;
+    if (! globales)                              // a preset keeps the automation places of this instance
+        for (int i = 0; i < frei; ++i) { const int x = freie[(size_t) i].load(); s.frei[(size_t) i] = x; s.n[(size_t) (ersterFreier + i)] = x >= 0 ? (float) zusatzSkala (x % 256).norm (s.z[(size_t) (x / 256)][(size_t) (x % 256)]) : 0.0f; }
     if (makeup >= 0) beendeMakeup (false);
     for (int i = 0; i < frei; ++i) freie[(size_t) i].store (s.frei[(size_t) i]);
     for (int m = 0; m < module; ++m) { for (int i = 0; i < zEnde; ++i) zusatz_[(size_t) m][(size_t) i].store (s.z[(size_t) m][(size_t) i]); ordnung[(size_t) m].store (s.ordnung[(size_t) m]); }
@@ -426,7 +441,7 @@ void Prozessor::timerCallback()
     // values that live on a free place follow the automation, everything else follows the window
     if (++uhr % 4 != 0) return;
     // the latency changes only while the song stands still; otherwise Cubase would drop out in the middle
-    if (! laeuft.load() || isNonRealtime()) pruefeBau();
+    if (! laeuft.load() && ! isNonRealtime()) pruefeBau();
     if (makeup >= 0) { const juce::ScopedTryLock sl (getCallbackLock()); if (sl.isLocked() && kette.lautModul.genug()) makeupDb = -kette.lautModul.unterschied(); }
     if (fensterOffen.load() != kette.lautMessen.load()) { const juce::ScopedLock sl (getCallbackLock()); kette.lautGesamt.neu(); kette.lautMessen = fensterOffen.load(); if (! fensterOffen.load()) { kette.setzeHoeren (Kette::normal, 0); kette.lupe = false; } }
     if (kette.lautMessen.load()) { const juce::ScopedTryLock sl (getCallbackLock()); if (sl.isLocked() && kette.lautGesamt.genug()) kette.ausgleich.store ((float) kette.lautGesamt.unterschied (100)); }

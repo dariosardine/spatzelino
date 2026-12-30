@@ -6,13 +6,13 @@ namespace Dyn
 void Kompressor::bereite (double r, int v, int n)
 {
     speicher.assign ((size_t) n * 8, 0.0); for (int c = 0; c < 2; ++c) { nass[c] = speicher.data() + n * c; trocken[c] = nass[c] + 2 * n; steuer[c] = nass[c] + 4 * n; regelung[c] = nass[c] + 6 * n; }
-    fs = r; vorausMax = v; for (auto& c : k) for (auto& f : c.f) f.bereite (v);
+    fs = r; vorausMax = v; kLaut.leere(); for (auto& c : k) for (auto& f : c.f) f.bereite (v);
     for (auto* g : { &makeup[0], &makeup[1], &mix, &trockenPegel, &staerke }) g->bereite (r);
     cCrest = 1 - std::exp (-1 / (0.2 * r)); neu = true; still();
 }
 void Kompressor::still()
 {
-    for (auto& c : k) { c.m.rms = c.m.avg = 0; c.m.zs.still(); for (auto& b : c.b) b.still(); for (auto& f : c.f) f.still(); c.glatt = c.s2 = c.s3 = c.g = 0; }
+    for (auto& c : k) { c.m.rms = c.m.avg = 0; c.m.zs.still(); for (auto& b : c.b) b.still(); for (auto& f : c.f) f.still(); c.glatt = c.s2 = c.s3 = c.g = c.aus = 0; }
     for (auto& m : koppelMessung) { m.rms = m.avg = 0; m.zs.still(); }
     filter.still(); trockenFilter.still(); kLaut.still(); koppelFilter.still();
     pk = rm = 0; zaehler = 0; schnell = langsam = -200; impuls = 0; notenBereit = false; faktorAttack = 1; zufall = 1;
@@ -57,6 +57,13 @@ void Kompressor::setze (const ModulWerte& m, double t, int v)
     if (erstes || alt.f[rLow] != w.f[rLow] || alt.f[rHigh] != w.f[rHigh] || anders (zGlockeHz, zEqAn + 1) || anders (zEq, zEnde)
         || anders (zKopplungLow, zKopplungHigh + 1) || anders (zTrockenLow, zTrockenHigh + 1)) baueFilter();
     if (kLaut.anzahl() == 0) kLaut.lautheit (fs);
+    // a channel that was not in use takes over from the one that was
+    const auto halb = [] (int x) { return x >= 1 && x <= 4; }; const auto kanal = [] (int x) { return x == 1 || x == 3 ? 0 : 1; };
+    if (const int alteWirk = (int) alt.f[rWirk]; ! erstes && alteWirk != wirk)
+    {
+        if (halb (alteWirk)) { const int q = kanal (alteWirk); const auto mess = k[1 - q].m; k[1 - q] = k[q]; k[1 - q].m = mess; }
+        if (halb (wirk)) { auto& u = k[1 - kanal (wirk)]; for (auto& b : u.b) b.still(); u.glatt = u.s2 = u.s3 = u.g = u.aus = 0; }
+    }
     const bool warGleich = gleich;
     gleich = wirk == 0 && w.f[rKopplung] >= 100 && w.z[zKopplungAnschlag] < 0 && w.z[zKreuz] == 0 && ! koppelt;
     if (warGleich && ! gleich) { const auto mess = k[1].m; k[1] = k[0]; k[1].m = mess; }    // the second channel slept, wake it where the first one is
@@ -133,14 +140,15 @@ void Kompressor::passeAn()
         const double rZiel = std::clamp (w.z[zReleaseMax] * f, w.z[zReleaseMin], std::max (w.z[zReleaseMin], w.z[zReleaseMax]));
         if (rm > 1e-14) { tA = std::pow (std::max (w.f[rAttack], 0.005) / aZiel, m); tR = std::pow (w.f[rRelease] / rZiel, m); }
     }
-    if (w.z[zTempoGr] != 0) { const double q = std::exp2 (std::clamp (-k[0].g, 0.0, 30.0) * w.z[zTempoGr] * 0.001); tA *= q; tR *= q; }
+    if (w.z[zTempoGr] != 0) { const double q = std::exp2 (std::clamp (-std::min (k[0].g, k[1].g), 0.0, 30.0) * w.z[zTempoGr] * 0.001); tA *= q; tR *= q; }
     anzeige.attack.store ((float) (w.f[rAttack] / tA), std::memory_order_relaxed); anzeige.release.store ((float) (w.f[rRelease] / tR), std::memory_order_relaxed);
     attack.schneller (tA * faktorAttack); release.schneller (tR);
 }
 
 double Kompressor::bewege (Kanal& c, double z, double zs) noexcept
 {
-    if (voraus > 0) { z = c.f[0].schritt (z, vorausStart, vorausAttack); if (w.z[zZweiWege] > 0.5) zs = c.f[1].schritt (zs, vorausStart, vorausAttack); }
+    // A detector behind the gain must not hear a delayed gain, otherwise the loop swings. Then the finished movement waits.
+    if (voraus > 0 && hoer <= 0) { z = c.f[0].schritt (z, vorausStart, vorausAttack); if (w.z[zZweiWege] > 0.5) zs = c.f[1].schritt (zs, vorausStart, vorausAttack); }
     double g = c.b[0].schritt (z, attack, release, hold);
     if (w.z[zZweiWege] > 0.5)
     {
@@ -156,7 +164,8 @@ double Kompressor::bewege (Kanal& c, double z, double zs) noexcept
         if (g > -1e-4 && g0 == 0) { g = c.s2 = c.s3 = 0; }
     }
     if (cGlatt < 1) { c.glatt += cGlatt * (g - c.glatt); if (g == 0 && c.glatt > -1e-6) c.glatt = 0; g = c.glatt; }
-    c.g = g; return g;
+    c.g = g; if (voraus > 0 && hoer > 0) g = c.f[0].schritt (g, vorausStart, vorausAttack);
+    c.aus = g; return g;
 }
 
 void Kompressor::rechne (const double* const* hoert, int n, const Takt& takt, double gesamt)
@@ -179,7 +188,7 @@ void Kompressor::rechne (const double* const* hoert, int n, const Takt& takt, do
     double tiefste = 0, lautester = -200; bool ruhig = true;
 
     // Without a curve and with everything at rest there is nothing to calculate
-    if (linie.k <= 0 && linie.kEnde <= 0 && ! immerRechnen && k[0].g == 0 && k[1].g == 0 && k[0].glatt == 0 && k[1].glatt == 0 && makeup[0].steht() && makeup[1].steht() && mix.steht() && trockenPegel.steht()
+    if (linie.k <= 0 && linie.kEnde <= 0 && ! immerRechnen && k[0].g == 0 && k[1].g == 0 && k[0].aus == 0 && k[1].aus == 0 && k[0].glatt == 0 && k[1].glatt == 0 && makeup[0].steht() && makeup[1].steht() && mix.steht() && trockenPegel.steht()
         && (haelfte ? makeup[nur].ist == 1 : makeup[0].ist == 1 && makeup[1].ist == 1) && ! addieren && trockenPegel.ist == 1 && ! trockenGefiltert())
     {
         double h = 0; for (int i = 0; i < n; ++i) h = std::max (h, std::max (std::abs (hoert[0][i]), std::abs (hoert[1][i])));
@@ -233,7 +242,7 @@ void Kompressor::rechne (const double* const* hoert, int n, const Takt& takt, do
         {
             double g = 0;
             if (nur >= 0 && j != nur) { regelung[j][i] = 0; nass[j][i] = 1; trocken[j][i] = 0; continue; }
-            if (j == 1 && gleich) { k[1].g = k[0].g; regelung[1][i] = regelung[0][i]; nass[1][i] = nass[0][i]; trocken[1][i] = trocken[0][i]; continue; }
+            if (j == 1 && gleich) { k[1].g = k[0].g; k[1].aus = k[0].aus; regelung[1][i] = regelung[0][i]; nass[1][i] = nass[0][i]; trocken[1][i] = trocken[0][i]; continue; }
             const double x = L[j] + (zwei ? versatzDauer : 0), y = sp[j] + versatzSpitze;
             const double z = hoer > 0 ? rueck (x) : linie (x), zs = zwei ? (hoer > 0 ? rueck (y) : linie (y)) : 0;
             g = begrenze (bewege (k[j], z, zs) * st);

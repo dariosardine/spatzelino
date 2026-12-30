@@ -24,7 +24,7 @@ public:
     Bindung b; std::function<juce::String()> live; Feld* gegenlaeufig = nullptr; bool fremdbestimmt = false;   // greyed: the behaviour decides
 private:
     void setze (double); void anfang(); void ende(); void tippe(); void menue(); void waehle();
-    Prozessor& p; double startNorm = 0, zuletzt = -1e9, gegenStart = 0; juce::String zuletztLive; bool zieht = false; std::unique_ptr<juce::TextEditor> eingabe; juce::int64 radZeit = 0;
+    Prozessor& p; double startNorm = 0, zuletzt = -1e9, gegenStart = 0; juce::String zuletztLive; bool zieht = false, gegen = false; std::unique_ptr<juce::TextEditor> eingabe; juce::int64 radZeit = 0;
     friend class Bedienfeld;
 };
 
@@ -75,11 +75,11 @@ private:
 class Liste final : public juce::Component                      // presets
 {
 public:
-    explicit Liste (Prozessor&);
+    explicit Liste (Prozessor&); ~Liste() override { delete dialog.getComponent(); }
     void paint (juce::Graphics&) override; void resized() override; void mouseDown (const juce::MouseEvent&) override; void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void neu(); std::function<void()> geladen;
 private:
-    std::vector<int> treffer() const; juce::StringArray gruppen() const; Prozessor& p; std::vector<Vorlagen::Eintrag> e; juce::TextEditor suche; juce::TextButton sichern; juce::String gruppe { "Alle" }; float rolle = 0; juce::String zuletzt;
+    juce::Component::SafePointer<juce::Component> dialog; std::vector<int> treffer() const; juce::StringArray gruppen() const; Prozessor& p; std::vector<Vorlagen::Eintrag> e; juce::TextEditor suche; juce::TextButton sichern; juce::String gruppe { "Alle" }; float rolle = 0; juce::String zuletzt;
 };
 
 class Bedienfeld final : public juce::AudioProcessorEditor, private juce::Timer
@@ -97,7 +97,7 @@ private:
     struct Inhalt final : juce::Component { Bedienfeld& f; explicit Inhalt (Bedienfeld& b) : f (b) {} void paint (juce::Graphics& g) override { f.male (g); } };
     void timerCallback() override; void male (juce::Graphics&); void ordne(); void baueFelder(); void mehrMenue(); void knopf (juce::TextButton&, const char* text, const char* hilfe, std::function<void()>);
     void hoere (Knopf&, const char* text, const char* hilfe, int art); Feld& feld (int i); int hoeheJetzt() const;
-    Prozessor& p; Inhalt inhalt; Bild bild; Kurvenbild kurve; Modulreihe reihe; Liste liste; juce::OwnedArray<Feld> felder; int benutzt = 0; std::vector<std::pair<juce::String, Rechteck>> titel;
+    Prozessor& p; juce::Component::SafePointer<juce::Component> dialog; Inhalt inhalt; Bild bild; Kurvenbild kurve; Modulreihe reihe; Liste liste; juce::OwnedArray<Feld> felder; int benutzt = 0; std::vector<std::pair<juce::String, Rechteck>> titel;
     juce::Component reiterLeiste; juce::TextButton reiter[3], seiten[6], zurueck, vor, ab, abKopie, mehr, oeffnen, makeup, bassHilfe, einsingen, polL, polR, songKnopf, haltKnopf; Knopf diff, vergleich, stSignal, ausloeser, ausserhalb, modulDiff, lupe;
     juce::TooltipWindow tipps { nullptr, 500 };
     int modul = 0, laborSeite = 0, uhr = 0, module0 = -1; juce::String satz; bool kompaktGemalt = false;

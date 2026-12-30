@@ -217,7 +217,7 @@ void Kette::rechne (double* l, double* r, int n, const KettenWerte& w, const dou
             for (int i = 0; i < nf; ++i) { ahead.p[c][i] = fEin.p[c][i]; haupt.p[c][i] = fEin.p[c][i] = getrennt ? voraus[c].schritt (fEin.p[c][i], bau.voraus * fein) : fEin.p[c][i]; }
         }
         // the way into the parallel ones is the input of the chain
-        for (int j = 0; j < wege; ++j) { wegPegel[j].setze (wegBenutzt[j] ? faktor (w.weg[(size_t) j]) : 0); }
+        for (int j = 0; j < wege; ++j) { wegPegel[j].setze (wegBenutzt[j] && w.weg[(size_t) j] > -60 ? faktor (w.weg[(size_t) j]) : 0); }
         bool parallel = false; for (int j = 0; j < wege; ++j) parallel |= wegBenutzt[j] || ! wegPegel[j].steht();
         if (parallel) for (int c = 0; c < 2; ++c) std::fill (summe.p[c], summe.p[c] + nf, 0.0);
         double* H[2] { haupt.p[0], haupt.p[1] }; double* A[2] { getrennt ? ahead.p[0] : haupt.p[0], getrennt ? ahead.p[1] : haupt.p[1] };

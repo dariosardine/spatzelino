@@ -43,7 +43,7 @@ public:
 private:
     std::vector<double> speicher;
     struct Messung { double rms = 0, avg = 0; ZwischenSpitze zs; };
-    struct Kanal { Messung m; Bewegung b[2]; double glatt = 0, s2 = 0, s3 = 0, g = 0; Fenster f[2]; };
+    struct Kanal { Messung m; Bewegung b[2]; double glatt = 0, s2 = 0, s3 = 0, g = 0, aus = 0; Fenster f[2]; };
     double pegel (Kanal&, double x, double& spitze) noexcept;
     double bewege (Kanal&, double z, double zSpitze) noexcept;
     double begrenze (double g) const noexcept { return std::clamp (g, -w.f[rReichweite], w.z[zAnhebung]); }

@@ -73,6 +73,7 @@ public:
     void setzeRegler (int index, double wert);   // real unit, tells the host
     int art (int modul) const { return (int) f (modul, Dyn::rArt); }
     Dyn::ModulWerte modulWerte (int modul) const;
+    void waehleVerhalten (int modul, int verhalten);   // detector and listening point go back to "wie Verhalten"
     void oeffneVerhalten (int modul);            // copies the values of the behaviour into the laboratory
 
     std::vector<int> reihe() const;              // modules in use, in order
@@ -93,6 +94,9 @@ public:
     int freiFuer (int modul, int zusatz) const;  // place or -1
     int belegeFrei (int modul, int zusatz);
     void loeseFrei (int platz);
+
+    bool quelleErreichbar (int modul) const;     // the module it listens to is calculated before it
+    std::unique_ptr<juce::ThreadPool> pool;      // small calculations for the window, exists once the window was open
 
     // memory
     struct Stand
