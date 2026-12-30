@@ -163,9 +163,12 @@ void meldeBlock (int platz, std::int64_t projektPosition, bool laeuft) noexcept
     const auto folge = k.aufrufZaehler.fetch_add (1) + 1;
     const auto kanal = ich.kanalHash.load (std::memory_order_relaxed);
 
-    // Who of my channel has already processed exactly this position since my last block?
+    // Who of my channel has already processed this position or a later one since my last block?
+    // Behind an insert with latency Cubase reports an earlier position, so "exactly the same" is not enough (measured 30.12.2026).
+    // Those after me are still at the previous block, so their position is smaller than mine.
     // (while stopped every block has the same position, so only a running project counts)
-    if (laeuft && kanal != 0)
+    // a jump back (loop, new start) gives no vote: then the previous block lies later than this one
+    if (laeuft && kanal != 0 && projektPosition >= ich.position.load (std::memory_order_relaxed))
     {
         int vorMir = 0;
         const auto meineLetzte = ich.folge.load (std::memory_order_relaxed);
@@ -174,7 +177,7 @@ void meldeBlock (int platz, std::int64_t projektPosition, bool laeuft) noexcept
             const auto& p = k.plaetze[i];
             if (i != platz && p.besitzer.load (std::memory_order_relaxed) != 0 && p.kanalHash.load (std::memory_order_relaxed) == kanal
                 && p.prozess.load (std::memory_order_relaxed) == ich.prozess.load (std::memory_order_relaxed)
-                && p.position.load (std::memory_order_acquire) == projektPosition && p.folge.load (std::memory_order_relaxed) > meineLetzte)
+                && p.position.load (std::memory_order_acquire) >= projektPosition && p.folge.load (std::memory_order_relaxed) > meineLetzte)
                 ++vorMir;
         }
         const int platzInKette = juce::jmin (vorMir, 15);

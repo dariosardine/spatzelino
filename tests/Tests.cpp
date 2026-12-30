@@ -101,6 +101,13 @@ static void reihenfolgeTest()
     pruefe (rc.nummer == 1 && ra.nummer == 2 && rb.nummer == 3, "Reihenfolge in der Kette erkannt, auch im Loop");
     pruefe (ra.prozent == 100 && rb.prozent == 100 && rc.prozent == 100, "Reihenfolge ohne Ausreisser");
     pruefe (reihenfolge (platzVon (fremd)).nummer == 1, "Andere Spur zaehlt nicht mit");
+
+    TestProzessor vor, hinter, ende; Kanal l; l.name = "Latenz"; l.uid = "uid-3";
+    for (auto* p : { &vor, &hinter, &ende }) p->getVST3ClientExtensions()->spatzelinoChannelContext (&l);
+    for (int runde = 0; runde < 3; ++runde)              // an insert with 4800 samples latency after the first one
+        for (int i = 0; i < 200; ++i) { block (vor, 100000 + i * 256, true); block (hinter, 95200 + i * 256, true); block (ende, 95200 + i * 256, true); }
+    const auto lv = reihenfolge (platzVon (vor)), lh = reihenfolge (platzVon (hinter)), le = reihenfolge (platzVon (ende));
+    pruefe (lv.nummer == 1 && lh.nummer == 2 && le.nummer == 3 && lv.prozent == 100 && lh.prozent == 100 && le.prozent == 100, "Reihenfolge stimmt auch hinter einem Insert mit Latenz");
 }
 
 static void akkordTest()
